@@ -188,7 +188,7 @@ class LogPruner:
         """ Starts checking or pruning in the background. Returns a message if that's not possible. """
         with self.lock:
             if self.busy:
-                return 'Pruning is still busy.'
+                return 'Your logs are still being analyzed or simplified.'
             self.busy = action
             self.progress = 0
             self.message = ''

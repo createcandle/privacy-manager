@@ -34,7 +34,7 @@ except:
     sys.exit(1)
     
 from .privacy_manager_adapter import *
-from .log_printer import LogPrinter, get_cups_printers, INTERVALS, AUTO_SECTIONS, ROWS_PER_PAGE
+from .log_printer import LogPrinter, get_cups_printers, mark_duplicate_printers, INTERVALS, AUTO_SECTIONS, ROWS_PER_PAGE
 from .log_pruner import LogPruner
 
 print = functools.partial(print, flush=True)
@@ -482,6 +482,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                             if request.path == '/print_init':
                                 result['logs'] = self.log_printer.get_logs()
                                 result['printers'] = get_cups_printers()
+                                mark_duplicate_printers(result['printers'])
                                 result['auto_sections'] = AUTO_SECTIONS
                                 result['rows_per_page'] = ROWS_PER_PAGE
                                 result['intervals'] = INTERVALS

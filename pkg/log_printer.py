@@ -21,6 +21,7 @@ import struct
 import subprocess
 import threading
 import time as time_module
+import urllib.parse
 import zlib
 from bisect import bisect_left
 from datetime import datetime, timedelta
@@ -52,6 +53,9 @@ MAX_STEPS = 3000 # a graph is never divided into more moments in time than this,
 MAX_ROWS = 400000 # how many points of a very large log are kept in memory, approximately
 
 JOB_TIMEOUT = 30 * 60 # seconds that a print job may take before it's cancelled
+# Every change on the page is saved immediately, so someone may still be busy choosing
+SETTLE_TIME = 2 * 60 # seconds without scheduled prints after a change
+UNDO_TIME = 10 * 60 # seconds in which a log that was switched off can be switched on again as if nothing happened
 MAX_RETRIES = 5 # hourly attempts after a failed print. After that it's only tried again at the next scheduled moment.
 
 PRINTER_PROBLEMS = ('media-empty', 'media-needed', 'media-jam', 'toner-empty', 'marker-supply-empty', 'door-open', 'cover-open', 'offline')
@@ -521,8 +525,44 @@ def get_cups_printers():
             'title': options.get('printer-info') or name,
             'raw': 'raw printer' in options.get('printer-make-and-model', '').lower(),
             'confirms': uri.startswith(('ipp:', 'ipps:')) or '_ipp' in uri, # these printers tell CUPS when the pages have come out
+            'uri': uri,
         })
     return printers
+
+
+def get_announced_printers():
+    """ Returns the host names and IP addresses of the printers that announce themselves on the network, by the name they announce """
+    announced = {}
+    try:
+        output = run_cups_command(['avahi-browse', '-rtp', '_ipp._tcp'], timeout=10).stdout.decode('utf-8', 'replace')
+    except Exception as ex: # Avahi is not installed, or doesn't respond
+        print("Could not look for printers on the network: " + str(ex))
+        return announced
+    for line in output.splitlines():
+        parts = line.split(';') # =;eth0;IPv4;name;type;domain;host name;address;port;details
+        if len(parts) > 8 and parts[0] == '=':
+            # Special characters in the name are written as a backslash with their decimal number, or just with a backslash
+            name = re.sub(rb'\\(\d{3}|.)', lambda match: bytes([int(match.group(1)) % 256]) if len(match.group(1)) == 3 else match.group(1), parts[3].encode('utf-8'))
+            announced.setdefault(name.decode('utf-8', 'replace'), set()).update([parts[6].lower(), parts[7].lower()])
+    return announced
+
+
+def mark_duplicate_printers(printers):
+    """ Candle's Power Settings addon adds network printers to CUPS too, but without a driver, so the same printer can be in the list twice.
+        The one without a driver is only marked as a duplicate if it's certain that it's the same printer as one that can be used. """
+    raw = {}
+    for printer in printers:
+        match = re.match(r'socket://([^/:?]+)(:9100)?/?$', printer['uri'])
+        if printer['raw'] and match:
+            raw[match.group(1).lower()] = printer
+    names = [urllib.parse.unquote(printer['uri'].split('://')[-1]).split('._ipp')[0] for printer in printers if not printer['raw'] and '._ipp' in printer['uri']]
+    if not raw or not names:
+        return
+    announced = get_announced_printers()
+    for address, printer in raw.items():
+        found = [name for name, addresses in announced.items() if address in addresses]
+        if len(found) == 1 and found[0] in names: # a print server can have several printers on the same address
+            printer['duplicate'] = True
 
 
 def get_paper_size(name):
@@ -658,6 +698,7 @@ class LogPrinter:
         self.period = None # which period of which log
         self.busy = False
         self.message = '' # result of the last print
+        self.settled = 0 # nothing is printed on schedule before this moment
 
         # The old version printed and deleted one log at a time. That setting must never cause a print on a newly selected printer.
         if 'print_logs' not in self.data:
@@ -893,7 +934,7 @@ class LogPrinter:
     def save_settings(self, printer, logs, now=None, quiet=None):
         """ Checks and saves the choices the user made. Raises a ValueError if something is wrong with them. """
         now = now or datetime.now()
-        if printer not in ('', 'peripage') and printer not in ['cups:' + p['name'] for p in get_cups_printers() if not p['raw']] and printer != self.data['printer']:
+        if printer not in ('', 'peripage', self.data['printer']) and printer not in ['cups:' + p['name'] for p in get_cups_printers() if not p['raw']]:
             raise ValueError('This printer is not available')
         if quiet is not None:
             quiet = {'enabled': quiet['enabled'] is True, 'start': int(quiet['start']), 'end': int(quiet['end'])}
@@ -904,6 +945,8 @@ class LogPrinter:
         known = {log['id']: log for log in self.get_logs()}
         with self.lock:
             result = {}
+            before = self.get_choices()
+            paused = {log_id: log for log_id, log in self.data.get('print_paused', {}).items() if 0 <= now.timestamp() - log['paused'] < UNDO_TIME}
             for log_id, wanted in logs.items():
                 if wanted.get('interval', 'none') == 'none':
                     continue
@@ -914,19 +957,36 @@ class LogPrinter:
                 old = self.data['print_logs'].get(log_id)
                 if old and old['descr'] == settings['descr']:
                     settings.update({key: old[key] for key in ('since', 'armed', 'error', 'retry_at', 'attempts', 'last_print')})
+                    settings['chosen'] = old.get('chosen', 0)
                     if old['interval'] != settings['interval']:
                         settings['armed'] = now.timestamp()
                         settings['retry_at'] = 0
+                        if not settings['last_print'] and 0 <= now.timestamp() - settings['chosen'] < UNDO_TIME: # still choosing, so the first choice doesn't matter
+                            settings['since'] = period_start(now, settings['interval']).timestamp()
                 else:
-                    settings.update({'since': period_start(now, settings['interval']).timestamp(), 'armed': now.timestamp(), 'error': '', 'retry_at': 0, 'attempts': 0, 'last_print': 0})
+                    settings.update({'since': period_start(now, settings['interval']).timestamp(), 'armed': now.timestamp(), 'error': '', 'retry_at': 0, 'attempts': 0, 'last_print': 0, 'chosen': now.timestamp()})
+                    if log_id in paused and paused[log_id]['descr'] == settings['descr']: # it was only just switched off, so continue where it was
+                        settings.update({key: paused[log_id][key] for key in ('since', 'last_print', 'chosen')})
                 if printer != self.data['printer']:
                     settings.update({'armed': now.timestamp(), 'retry_at': 0, 'attempts': 0, 'error': ''}) # never start printing at the moment that a printer is selected
                 result[log_id] = settings
+            for log_id, old in self.data['print_logs'].items():
+                if log_id not in result:
+                    paused[log_id] = {'descr': old['descr'], 'since': old['since'], 'last_print': old['last_print'], 'chosen': old.get('chosen', 0), 'paused': now.timestamp()}
+            self.data['print_paused'] = {log_id: log for log_id, log in paused.items() if log_id not in result}
             self.data['printer'] = printer
             self.data['print_logs'] = result
             if quiet is not None:
                 self.data['print_quiet'] = quiet
+            if self.get_choices() != before:
+                self.settled = now.timestamp() + SETTLE_TIME
             return self.handler.save_persistent_data()
+
+
+    def get_choices(self):
+        """ Everything the user can choose that has an effect on scheduled prints """
+        logs = {log_id: [settings[key] for key in ('interval', 'delete', 'sections', 'orientation', 'share')] for log_id, settings in self.data['print_logs'].items()}
+        return [self.data['printer'], logs, dict(self.data['print_quiet'])]
 
 
     def check_settings(self, wanted):
@@ -959,7 +1019,7 @@ class LogPrinter:
             moment = datetime.fromtimestamp(max(now.timestamp(), settings['retry_at']))
         else:
             moment = next_period(now, settings['interval'])
-        return after_quiet(moment, self.data['print_quiet'])
+        return after_quiet(max(moment, datetime.fromtimestamp(self.settled)), self.data['print_quiet'])
 
 
     def is_held(self, settings):
@@ -988,9 +1048,9 @@ class LogPrinter:
     def request_print(self, kind, period=None):
         with self.lock:
             if self.data['printer'] == '':
-                return 'Select a printer first, and save the settings.'
+                return 'Select a printer first.'
             if kind == 'now' and not self.data['print_logs']:
-                return 'There are no logs to print. Select how often a log should be printed, and save the settings.'
+                return 'There are no logs to print. First select how frequently a log should be printed.'
             if self.busy or self.request or self.data.get('print_job'):
                 return 'The previous print is not done yet.'
             self.message = ''
@@ -1039,7 +1099,7 @@ class LogPrinter:
                     due[log_id] = now - timedelta(seconds=2) # leave some time for new points to reach the database
                 else:
                     moment = period_start(now, settings['interval'])
-                    if not is_quiet(now, self.data['print_quiet']) and moment.timestamp() > max(settings['since'], settings['armed']) and now.timestamp() >= settings['retry_at']:
+                    if now.timestamp() >= self.settled and not is_quiet(now, self.data['print_quiet']) and moment.timestamp() > max(settings['since'], settings['armed']) and now.timestamp() >= settings['retry_at']:
                         due[log_id] = moment
                 if settings['since'] > now.timestamp() + 60: # the clock was wrong earlier
                     settings['since'] = period_start(now, settings['interval']).timestamp()

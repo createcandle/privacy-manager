@@ -322,22 +322,6 @@
 }
 
 
-#extension-privacy-manager-print-settings-saved,
-#extension-privacy-manager-print-settings-saved-error{
-    padding: 1rem;
-    margin-top: 2rem;
-    text-align: center;
-    border-radius: 0.5rem;
-}
-
-#extension-privacy-manager-print-settings-saved{
-    background: green;
-}
-#extension-privacy-manager-print-settings-saved-error{
-    background: red;
-}
-
-
 .extension-privacy-manager-print-row{
     display:flex;
     flex-wrap:wrap;
@@ -356,31 +340,6 @@
 .extension-privacy-manager-print-log-title{
     flex:1 1 20rem;
     overflow-wrap:anywhere;
-}
-
-/* Stays in view while scrolling through the logs. The content can't be a scroll container then. */
-#extension-privacy-manager-content.extension-privacy-manager-active-tab-print{
-    overflow:visible;
-}
-
-#extension-privacy-manager-print-bar{
-    position:sticky;
-    bottom:0;
-    z-index:1;
-    margin-top:2rem;
-    padding:1rem 2rem;
-    background-color:#3f6d8f;
-    border-radius:.5rem;
-    box-shadow:0 0 1rem rgba(0,0,0,.3);
-}
-
-#extension-privacy-manager-print-bar #extension-privacy-manager-print-settings-saved,
-#extension-privacy-manager-print-bar #extension-privacy-manager-print-settings-saved-error{
-    margin:0 0 1rem 0;
-}
-
-#extension-privacy-manager-print-next{
-    margin-bottom:.5rem;
 }
 
 #extension-privacy-manager-print-status{
@@ -411,6 +370,86 @@
     font-size:1.4rem;
 }
 
+.extension-privacy-manager-print-log p:empty{
+    display:none;
+}
+
+.extension-privacy-manager-print-log p[data-role=note]{ /* when the next print is */
+    text-align:right;
+}
+
+/* The logs on the print page: how often on the right, and below that the options, next to a picture of the page */
+div.extension-privacy-manager-print-log{
+    padding:1.5rem;
+    margin-bottom:1rem;
+}
+
+#extension-privacy-manager-content div.extension-privacy-manager-print-log select{
+    margin:0;
+}
+
+#extension-privacy-manager-content div.extension-privacy-manager-print-log .extension-privacy-manager-print-row select{
+    width:19.5rem;
+}
+
+.extension-privacy-manager-print-log .extension-privacy-manager-print-options{
+    display:grid;
+    grid-template-columns:auto 1fr 1fr;
+    gap:1.2rem 2rem;
+    margin-top:1.5rem;
+    padding-top:1.5rem;
+    border-top:1px solid rgba(255,255,255,.2);
+}
+
+.extension-privacy-manager-print-log .extension-privacy-manager-print-options [data-role=icon]{
+    grid-row:1 / span 3;
+    align-self:center;
+    line-height:0;
+}
+
+.extension-privacy-manager-print-log .extension-privacy-manager-print-options svg{
+    width:10rem;
+    height:10rem;
+}
+
+/* The dropdowns have their label above them, and the checkboxes each get a line of their own */
+#extension-privacy-manager-content .extension-privacy-manager-print-log .extension-privacy-manager-print-options label{
+    min-width:0;
+    grid-column:2 / -1;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-print-log .extension-privacy-manager-print-options label:nth-child(2),
+#extension-privacy-manager-content .extension-privacy-manager-print-log .extension-privacy-manager-print-options label:nth-child(3){
+    grid-column:auto;
+    flex-direction:column;
+    align-items:stretch;
+    gap:.5rem;
+    font-size:1.4rem;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-print-log .extension-privacy-manager-print-options select{
+    width:100%;
+}
+
+/* No room for the picture on a phone */
+@media screen and (max-width: 640px) {
+    .extension-privacy-manager-print-log .extension-privacy-manager-print-options{
+        grid-template-columns:1fr 1fr;
+        column-gap:1rem;
+        align-items:end;
+    }
+    .extension-privacy-manager-print-log .extension-privacy-manager-print-options [data-role=icon]{
+        display:none;
+    }
+    #extension-privacy-manager-content .extension-privacy-manager-print-log .extension-privacy-manager-print-options label{
+        grid-column:1 / -1;
+    }
+    #extension-privacy-manager-content div.extension-privacy-manager-print-log .extension-privacy-manager-print-row select{
+        width:100%;
+        max-width:none;
+    }
+}
+
 .extension-privacy-manager-print-warning{
     padding:.8rem 1rem;
     border-left:.4rem solid orange;
@@ -420,8 +459,54 @@
 #extension-privacy-manager-print-preview img{
     display:block;
     max-width:100%;
-    margin:2rem auto 0 auto;
+    margin:0 auto;
     background:white;
+}
+
+.extension-privacy-manager-preview-page{
+    position:relative; /* the download button is placed on top of the image */
+    width:fit-content;
+    max-width:100%;
+    margin:2rem auto 0 auto;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-preview-download{
+    position:absolute;
+    right:1rem;
+    bottom:1rem;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    box-sizing:border-box;
+    width:4rem;
+    height:4rem;
+    min-width:0;
+    margin:0;
+    padding:0;
+    color:#fff;
+    background-color:#5d7183;
+    border-radius:.5rem;
+    opacity:.6;
+    transition:opacity .2s;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-preview-download:hover,
+#extension-privacy-manager-content .extension-privacy-manager-preview-download:focus-visible{
+    opacity:1;
+}
+
+.extension-privacy-manager-preview-download svg{
+    width:2.4rem;
+    height:2.4rem;
+}
+
+/* Someone who uses a kiosk can't do anything with a downloaded file */
+body.kiosk #extension-privacy-manager-content .extension-privacy-manager-preview-download{
+    display:none;
+}
+
+.extension-privacy-manager-outdated{
+    opacity:.4;
 }
 
 
@@ -499,6 +584,10 @@
     margin-bottom:40rem;
 }
 
+#extension-privacy-manager-content p{ /* the id keeps this inside the addon */
+    line-height: 2.8rem;
+}
+
 #extension-privacy-manager-content label{
 	min-width: 100px;
 	display: inline-block;
@@ -516,49 +605,12 @@
 
 
 
-.extension-privacy-manager-inline{
-	display:flex;
-	flex-wrap:wrap;
-	align-items:center;
-	margin-bottom: 1rem;
-}
-
-.extension-privacy-manager-inline-date,
-.extension-privacy-manager-inline-time{
-	justify-content: space-between;
-}
 
 
-.extension-privacy-manager-inline > span {
-	max-width: 50%;
-	display: flex;
-	width: 30%;
-	box-sizing: border-box;
-	align-items: center;
-	justify-content: space-between;
-	background-color: rgba(0,0,0,.05);
-	border-radius: .5rem;
-}
 
-.extension-privacy-manager-inline > span > span{
-	display:inline-block;
-	padding:.2rem;
-	width: 2rem;
-	text-align: center;
-}
 
-.extension-privacy-manager-inline > button{
-	/*max-width: 49%;*/
 
-}
 
-#extension-privacy-manager-options-pane-buttons button{
-	width:100%;
-	flex-grow:1;
-	background-color: rgba(0,0,0,.2);
-	margin-bottom: 1.5rem;
-    color:inherit;
-}
 
 
 #extension-privacy-manager-thing-left{
@@ -627,6 +679,7 @@
     width:100%!important;
     max-width:100%!important;
 	overflow:visible;
+    color:#fff; /* D3 draws the axes in currentColor */
 }
 
 .extension-privacy-manager-line-path{
@@ -701,9 +754,68 @@
 
 /*  PRUNING */
 
-#extension-privacy-manager-prune-result button:disabled,
-#extension-privacy-manager-prune-check-button:disabled{
+#extension-privacy-manager-prune-result button:disabled{
     opacity:.4;
+}
+
+#extension-privacy-manager-prune-check-button{
+    display:block;
+    margin-left:auto;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-quick-delete-button,
+#extension-privacy-manager-content #extension-privacy-manager-prune-button,
+#extension-privacy-manager-content .extension-privacy-manager-permanent{
+    background-color:darkred;
+    color:#fff;
+}
+
+.extension-privacy-manager-dialog{
+    width:50rem;
+    max-width:calc(100% - 4rem);
+    max-height:calc(100% - 4rem);
+    overflow:auto;
+    box-sizing:border-box;
+    padding:2rem;
+    border:none;
+    border-radius:.5rem;
+    background-color:#3f6d8f;
+    color:#fff;
+}
+
+.extension-privacy-manager-dialog::backdrop{
+    background-color:rgba(0,0,0,.6);
+}
+
+.extension-privacy-manager-dialog h3{
+    margin-top:0;
+}
+
+#extension-privacy-manager-confirm-list{
+    max-height:30vh;
+    overflow:auto;
+    margin:0;
+    padding:1rem;
+    border-radius:.5rem;
+    background-color:rgba(0,0,0,.1);
+}
+
+#extension-privacy-manager-confirm-list li{
+    margin:0;
+    padding:.5rem;
+    list-style:none;
+    overflow-wrap:anywhere;
+}
+
+#extension-privacy-manager-prune-select{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1rem;
+    margin-bottom:1.5rem;
+}
+
+#extension-privacy-manager-prune-logs + .extension-privacy-manager-print-row{
+    margin:2.5rem 0 1.5rem 0;
 }
 
 #extension-privacy-manager-content label.extension-privacy-manager-print-log{
@@ -721,10 +833,6 @@
     justify-content:space-between;
     align-items:center;
     padding:1rem 2rem;
-}
-
-#extension-privacy-manager-sculptor-zoom-note{
-    flex:1 1 20rem;
 }
 
 
@@ -772,7 +880,7 @@
 #extension-privacy-manager-print-period-preview img{
     display:block;
     max-width:100%;
-    margin:0 auto 2rem auto;
+    margin:0 auto;
     background:white;
 }
 
@@ -800,14 +908,6 @@
 }
 
 
-#extension-privacy-manager-input-change-value{
-	height:auto;
-	font-size:4rem;
-	padding:1rem;
-	width: 100%;
-	box-sizing: border-box;
-	margin-bottom: 3rem;
-}
 
 
 
@@ -915,16 +1015,6 @@
 }
 
 
-#extension-privacy-manager-picker select{
-	padding: 1rem 1rem 1rem 1rem;
-    font-size: 2rem;
-    text-align: center;
-	background-color: #d2d9de;
-	margin-right: .2rem;
-	border: none;
-	flex-grow: 1;
-	border-radius: .5rem;
-}
 
 
 #extension-privacy-manager-response{
@@ -1018,9 +1108,6 @@ INTERNAL LOGS
 		width: calc(100% - 7.6rem);
 	}
 	
-	.extension-privacy-manager-inline-date{
-		margin-right:3rem;
-	}
 	
 	#extension-privacy-manager-content{
 		
@@ -1061,30 +1148,567 @@ INTERNAL LOGS
         border:1px dotted rgba(255,255,255,.7);
     }
     
-	.extension-privacy-manager-inline{
-		display:inline-block;
-	}
 	
-	#extension-privacy-manager-input-change-value{
-		width:20rem;
-	}
 	
-	.extension-privacy-manager-inline > span{
-		display:inline;
-		background-color: transparent;
-	}
 	
-	.extension-privacy-manager-inline > button{
-		margin-right:4rem;
-	}
 	
-	#extension-privacy-manager-options-pane-buttons button{
-		width:auto;
-        padding:0.5rem 1rem;
-	}
 	
 	#extension-privacy-manager-response{
 		width: calc(100% - 22rem);
 	}
 	
+}
+
+
+/* The dropdowns already have a margin on the right. With this it all fits on one line. */
+#extension-privacy-manager-print-quiet .extension-privacy-manager-print-options{
+    column-gap: 1rem;
+}
+#extension-privacy-manager-print-period-sheets,
+#extension-privacy-manager-print-period-graphs,
+#extension-privacy-manager-print-quiet-start,
+#extension-privacy-manager-print-quiet-end{
+    min-width: 0;
+    max-width: 10rem;
+}
+
+
+/* Candle makes dropdowns as wide as what's around them, which squeezes the labels in this row */
+#extension-privacy-manager-print-period-window select{
+    width: 10rem;
+    margin-right: 0;
+    flex: none;
+}
+#extension-privacy-manager-print-period-window #extension-privacy-manager-print-period-orientation{
+    width: 14rem;
+}
+
+
+/* Checkboxes, in the same style as Candle's own. The label (or the text inside the label) must directly follow the checkbox. */
+
+#extension-privacy-manager-content input[type=checkbox]{
+    position: absolute;
+    left: -1000em;
+}
+#extension-privacy-manager-content input[type=checkbox] + span{ /* keeps long text next to the checkbox */
+    display: flex;
+    align-items: center;
+}
+#extension-privacy-manager-content input[type=checkbox] + label::before,
+#extension-privacy-manager-content input[type=checkbox] + span::before{
+    content: '';
+    display: inline-block;
+    flex: none;
+    width: 3rem;
+    height: 3rem;
+    margin-right: 1rem;
+    vertical-align: middle;
+    background: url(/images/checkbox-sprite.png) no-repeat 0 0;
+    background-size: 3rem auto;
+    cursor: pointer;
+}
+#extension-privacy-manager-content input[type=checkbox]:checked + label::before,
+#extension-privacy-manager-content input[type=checkbox]:checked + span::before{
+    background-position: 0 -3rem;
+}
+#extension-privacy-manager-content input[type=checkbox]:disabled + label::before,
+#extension-privacy-manager-content input[type=checkbox]:disabled + span::before{
+    background-position: 0 -6rem;
+}
+#extension-privacy-manager-content input[type=checkbox]:checked:disabled + label::before,
+#extension-privacy-manager-content input[type=checkbox]:checked:disabled + span::before{
+    background-position: 0 -9rem;
+}
+#extension-privacy-manager-content input[type=checkbox]:focus-visible + label::before,
+#extension-privacy-manager-content input[type=checkbox]:focus-visible + span::before{
+    outline: 2px solid #fff;
+}
+
+
+/* The window for printing a period: title, settings, preview, and a bar with the buttons that stays in view */
+#extension-privacy-manager-print-period-window h3{
+    margin-bottom:0;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-print-period-log{
+    margin:.5rem 0 1.5rem 0;
+    font-weight:normal;
+    opacity:.8;
+}
+
+#extension-privacy-manager-print-period-options{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1.5rem 2.5rem;
+    align-items:flex-end;
+    padding:1.5rem;
+    background-color:rgba(0,0,0,.15);
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-print-period-options .extension-privacy-manager-print-options{
+    gap:1.5rem;
+    margin:0;
+}
+
+#extension-privacy-manager-print-period-options .extension-privacy-manager-print-options:first-child{
+    flex:1 1 100%;
+}
+
+/* The dates and dropdowns have their label above them */
+#extension-privacy-manager-content #extension-privacy-manager-print-period-options .extension-privacy-manager-print-options:not(:last-child) label{
+    flex-direction:column;
+    align-items:flex-start;
+    gap:.5rem;
+    font-size:1.4rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-print-period-options .extension-privacy-manager-print-options:first-child label{
+    flex:1 1 20rem;
+    align-items:stretch;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-print-period-options .extension-privacy-manager-print-options:last-child label{
+    min-height:3.9rem; /* in line with the dropdowns next to it */
+}
+
+#extension-privacy-manager-print-period-options select{
+    margin:0;
+}
+
+#extension-privacy-manager-print-period-window #extension-privacy-manager-print-period-options input[type=datetime-local]{
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    height:3.9rem;
+    margin:0;
+    padding:.5rem 1rem;
+    font-family:inherit;
+    font-size:1.6rem;
+    color:#fff;
+    color-scheme:dark;
+    background-color:#5d7183;
+    border:none;
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-print-period-bar{
+    margin:2rem -2rem 0 -2rem;
+    padding:1rem 2rem;
+    background-color:#355d7b;
+    box-shadow:0 0 1rem rgba(0,0,0,.3);
+}
+
+/* Close is on the left and Print on the right, to avoid accidental clicks */
+#extension-privacy-manager-print-period-bar{
+    flex-wrap:nowrap;
+}
+
+#extension-privacy-manager-print-period-bar button{
+    flex:none;
+    margin:0;
+}
+
+#extension-privacy-manager-print-period-status{
+    min-width:0;
+    text-align:center;
+    overflow-wrap:anywhere;
+}
+
+
+/* The Sculpt tool: a list of logs, and next to it the selected log with its graph, buttons and the selected point */
+
+/* Other addons (such as Dashboard) also have styles for the ticks of D3 graphs, which apply here too */
+#extension-privacy-manager-thing-dataviz-svg .tick,
+#extension-privacy-manager-thing-dataviz-svg .tick text{
+    stroke:none;
+    fill:#fff;
+    font-size:1.2rem;
+}
+
+#extension-privacy-manager-thing-dataviz-svg .tick line,
+#extension-privacy-manager-thing-dataviz-svg .domain{
+    stroke:#fff;
+}
+
+#extension-privacy-manager-thing-list li{
+    margin:0 0 .5rem 0;
+    padding:1rem 1.5rem;
+    border-right:none;
+    border-radius:.5rem;
+    overflow-wrap:anywhere;
+}
+
+#extension-privacy-manager-view #extension-privacy-manager-thing-list li.extension-privacy-manager-clicked{
+    background-color:rgba(255,255,255,.2);
+}
+
+#extension-privacy-manager-thing-display{
+    box-sizing:border-box;
+    min-width:0;
+    max-height:none;
+    padding:1.5rem;
+    background-color:rgba(0,0,0,.1);
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-sculptor-header{
+    margin-bottom:1.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-sculptor-title{
+    margin:0;
+    overflow-wrap:anywhere;
+}
+
+#extension-privacy-manager-thing-dataviz{
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-sculptor-zoom{
+    padding:1.5rem 0 0 0;
+}
+
+#extension-privacy-manager-tab-sculptor #extension-privacy-manager-sculptor-zoom button{
+    height:3.9rem;
+    margin:0;
+    padding:.5rem 1.5rem;
+}
+
+/* The zoom buttons look like one control */
+#extension-privacy-manager-sculptor-zoom-buttons{
+    display:flex;
+    gap:1px;
+}
+
+#extension-privacy-manager-sculptor-zoom-buttons button{
+    border-radius:0;
+}
+
+#extension-privacy-manager-sculptor-zoom-buttons button:first-child{
+    border-radius:.5rem 0 0 .5rem;
+}
+
+#extension-privacy-manager-sculptor-zoom-buttons button:last-child{
+    border-radius:0 .5rem .5rem 0;
+}
+
+#extension-privacy-manager-print-period-open{
+    display:flex;
+    gap:1rem;
+    align-items:center;
+}
+
+#extension-privacy-manager-print-period-open svg{
+    flex:none;
+    width:2rem;
+    height:2rem;
+}
+
+/* The selected point */
+#extension-privacy-manager-thing-options{
+    margin-top:1.5rem;
+    padding:1.5rem;
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-thing-options h4{
+    margin:0 0 1.5rem 0;
+}
+
+#extension-privacy-manager-sculptor-point-fields,
+#extension-privacy-manager-sculptor-delete{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:flex-end;
+    gap:1.5rem;
+}
+
+/* Deleting is kept apart from the other buttons */
+#extension-privacy-manager-sculptor-delete{
+    justify-content:space-between;
+    margin-top:2rem;
+    padding-top:2rem;
+    border-top:1px solid rgba(255,255,255,.2);
+}
+
+#extension-privacy-manager-thing-options label{
+    display:flex;
+    flex-direction:column;
+    gap:.5rem;
+    min-width:0;
+    font-size:1.4rem;
+}
+
+#extension-privacy-manager-sculptor-value{
+    flex:1 1 18rem;
+}
+
+#extension-privacy-manager-sculptor-date{
+    flex:0 1 23rem;
+}
+
+#extension-privacy-manager-sculptor-delete label{
+    flex:0 1 42.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-thing-options label input,
+#extension-privacy-manager-content #extension-privacy-manager-thing-options label select{
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    height:3.9rem;
+    margin:0;
+    padding:.5rem 1rem;
+    font-family:inherit;
+    font-size:1.6rem;
+    color:#fff;
+    color-scheme:dark;
+    background-color:#5d7183;
+    border:none;
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-thing-options label select{
+    padding-right:3.5rem;
+    text-overflow:ellipsis;
+}
+
+/* The value is what matters most about a point */
+#extension-privacy-manager-content #extension-privacy-manager-thing-options #extension-privacy-manager-sculptor-value input{
+    height:5.4rem;
+    padding:.5rem 1rem;
+    font-size:2rem;
+    font-weight:bold;
+    color:#1d3f58;
+    color-scheme:light;
+    background-color:#fff;
+}
+
+#extension-privacy-manager-options-pane-buttons{
+    display:flex;
+    gap:1rem;
+    margin-left:auto;
+}
+
+#extension-privacy-manager-tab-sculptor #extension-privacy-manager-thing-options button{
+    flex:none;
+    width:auto;
+    height:3.9rem;
+    margin:0;
+    padding:.5rem 1.5rem;
+    font-size:1.6rem;
+    white-space:nowrap;
+    color:#fff;
+    background-color:#5d7183;
+    border:none;
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-tab-sculptor #extension-privacy-manager-thing-options #extension-privacy-manager-button-delete{
+    background-color:darkred;
+    margin-left:auto;
+}
+
+@media screen and (max-width: 640px) {
+    #extension-privacy-manager-sculptor-value,
+    #extension-privacy-manager-sculptor-date,
+    #extension-privacy-manager-sculptor-delete label,
+    #extension-privacy-manager-options-pane-buttons{
+        flex:1 1 100%;
+    }
+
+    #extension-privacy-manager-tab-sculptor #extension-privacy-manager-options-pane-buttons button{
+        flex:1 1 0;
+        padding:.5rem;
+    }
+}
+
+@media screen and (min-width: 801px) {
+    #extension-privacy-manager-sculptor{
+        gap:1.5rem;
+        align-items:flex-start;
+        height:auto;
+    }
+}
+
+@media screen and (max-width: 800px) {
+    #extension-privacy-manager-thing-left{
+        max-height:30vh; /* otherwise the graph is below a very long list */
+        margin-bottom:1.5rem;
+    }
+}
+
+/* Pinching zooms the graph, while the page can still be scrolled up and down */
+#extension-privacy-manager-thing-dataviz-svg{
+    touch-action:pan-y;
+}
+
+
+/*  FILTERS */
+
+#extension-privacy-manager-content #extension-privacy-manager-tab-filters .extension-privacy-manager-vlak{
+    margin:3rem 0;
+    padding:2.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-tab-filters .extension-privacy-manager-vlak h4{
+    margin:0 0 1rem 0;
+    font-size:2rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-tab-filters .extension-privacy-manager-vlak p{
+    margin:0 0 1.5rem 0;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-tab-filters .extension-privacy-manager-vlak p:empty{
+    display:none;
+}
+
+/* Deleting is kept apart from the dropdown */
+.extension-privacy-manager-filter-row{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    align-items:center;
+    gap:1.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-quick-delete-time-dropdown{
+    box-sizing:border-box;
+    flex:0 1 20rem;
+    width:20rem;
+    min-width:0;
+    height:3.9rem;
+    margin:0;
+    padding:.5rem 3.5rem .5rem 1rem;
+    font-family:inherit;
+    font-size:1.6rem;
+    color:#fff;
+    background-color:#5d7183;
+    border:none;
+    border-radius:.5rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-tab-filters .extension-privacy-manager-vlak button{
+    height:3.9rem;
+    margin-top:0;
+    margin-bottom:0;
+    padding:.5rem 1.5rem;
+    font-size:1.6rem;
+    border-radius:.5rem;
+}
+
+/* Candle removes the bullets of all lists */
+#extension-privacy-manager-content #extension-privacy-manager-prune-explanation{
+    margin:0 0 2rem 0;
+    padding:0 0 0 2.5rem;
+    list-style:disc;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-prune-explanation li{
+    margin:0;
+    padding:0 0 0 .5rem;
+    line-height:2.8rem;
+    list-style:disc;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-quick-delete-button{
+    margin-left:auto;
+    margin-right:0;
+}
+
+/* Shows what pruning does to a log */
+#extension-privacy-manager-prune-visual{
+    display:block;
+    width:100%;
+    max-width:48rem;
+    height:auto;
+    margin:0 auto 2.5rem auto;
+}
+
+#extension-privacy-manager-prune-visual rect{
+    fill:rgba(255,255,255,.1);
+}
+
+#extension-privacy-manager-prune-visual polyline,
+#extension-privacy-manager-prune-visual path{
+    fill:none;
+    stroke:#fff;
+    stroke-width:1.5;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+}
+
+#extension-privacy-manager-prune-visual path{
+    stroke-width:3;
+}
+
+#extension-privacy-manager-prune-visual circle{
+    fill:#fff;
+}
+
+/* The most important button of this window */
+#extension-privacy-manager-content #extension-privacy-manager-print-period-bar #extension-privacy-manager-print-period-print{
+    min-width:14rem;
+    height:5.4rem;
+    padding:.5rem 3rem;
+    font-size:2rem;
+}
+
+/* PRINT SETTINGS ARE SAVED RIGHT AWAY */
+
+.extension-privacy-manager-print-saved{
+    min-width:7rem;
+    text-align:right;
+    color:#fff;
+}
+
+/* The reason why it wasn't saved gets its own line */
+#extension-privacy-manager-content .extension-privacy-manager-print-not-saved{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1rem;
+    justify-content:space-between;
+    align-items:center;
+    order:1;
+    flex:1 1 100%;
+    box-sizing:border-box;
+    padding:.8rem 1rem;
+    border-radius:.5rem;
+    background-color:darkred;
+    color:#fff;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-print-not-saved button{
+    margin:0;
+}
+
+#extension-privacy-manager-print-next{
+    margin:2rem 0 0 0;
+}
+
+#extension-privacy-manager-print-buttons{
+    margin-top:2rem;
+}
+
+#extension-privacy-manager-content #extension-privacy-manager-print-buttons button{
+    flex:none;
+    margin:0;
+}
+
+#extension-privacy-manager-print-test-status:empty{
+    display:none;
+}
+
+#extension-privacy-manager-print-status:empty{
+    display:none;
+}
+
+@media screen and (max-width: 640px) {
+    #extension-privacy-manager-print-status{
+        order:1;
+        flex:1 1 100%;
+    }
 }

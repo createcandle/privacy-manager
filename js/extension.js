@@ -4,7 +4,6 @@
             super('privacy-manager');
             //console.log("Adding privacy manager to menu");
             this.addMenuEntry('Privacy Manager');
-            window.addEventListener('resize', () => this.place_print_bar());
 
             this.debug = false;
             
@@ -358,7 +357,7 @@
                                                 .catch((err) => {
                                                     console.log("Privacy manager: error changing privacy setting: ", err);
                                                     input_el.value = last_value;
-                                                    alert("Error: the setting could not be changed");
+                                                    this.show_message('The setting could not be changed.');
                                                 });
                                     
                                                 //console.log("event.currentTarget.parentNode: ", event.currentTarget.parentNode);
@@ -691,15 +690,10 @@
                         points_g.selectAll("circle").filter((d) => String(d.date) == selected_date).style("fill", "magenta");
                     }
                     add_mouse_events();
-                    
-                    const shown = data.points.length;
-                    let note = data.total.toLocaleString() + (data.total == 1 ? ' point' : ' points');
-                    if(shown < data.total){
-                        note = 'Showing ' + shown.toLocaleString() + ' of ' + note + ' in this period: the lowest and highest of each moment. Zoom in to see more.';
-                    }
-                    document.getElementById('extension-privacy-manager-sculptor-zoom-note').innerText = note;
                 };
 
+
+                const date_to_field = this.date_to_field; // inside the click function 'this' is the point
 
                 // Points mouse events
                 const add_mouse_events = () => points_g.selectAll("circle")
@@ -765,20 +759,8 @@
                         document.getElementById('extension-privacy-manager-input-change-value').value = this.getAttribute("data-value");
                         document.getElementById('extension-privacy-manager-input-change-property-id').value = this.getAttribute("data-property-id");
 
-                        document.getElementById('extension-privacy-manager-input-second').value = select.getSeconds();
-                        document.getElementById('extension-privacy-manager-input-minute').value = select.getMinutes(); //select.toLocaleDateString("en-UK",{minute: '2-digit'});
-                        document.getElementById('extension-privacy-manager-input-hour').value = select.getHours();
-                        document.getElementById('extension-privacy-manager-input-day').value = select.getDate();
-                        //console.log("select.getDate() = ", select.getDate() );
-                        //console.log("select.getMonth() = ", select.getMonth() );
-                        document.getElementById('extension-privacy-manager-input-month').value = select.getMonth();
-                        const year_dropdown = document.getElementById('extension-privacy-manager-input-year');
-                        const point_year = String(select.getFullYear());
-                        if(!Array.from(year_dropdown.options).some((option) => option.value === point_year)){
-                            year_dropdown.add(new Option(point_year, point_year));
-                        }
-                        year_dropdown.value = point_year;
-                        document.getElementById('extension-privacy-manager-input-millis').value = select.getMilliseconds();
+                        document.getElementById('extension-privacy-manager-input-change-date').value = date_to_field(select);
+                        document.getElementById('extension-privacy-manager-sculptor-delete-choice').value = 'delete-point'; // always start with the smallest choice
                         
                         window.scrollTo(0,document.body.scrollHeight);
                     })
@@ -791,8 +773,10 @@
                         [0, 0],
                         [width, height]
                     ])
-                    .on("zoom", () => {
-                        current_xScale = d3.event.transform.rescaleX(xScale);
+                    .on("zoom", (event) => {
+                        // Other addons may have loaded a newer version of D3 over this one, which provides the event in a different way
+                        const transform = event && event.transform ? event.transform : d3.event.transform;
+                        current_xScale = transform.rescaleX(xScale);
                         gX.call(xAxis.scale(current_xScale));
                         points_g.selectAll("circle").attr('cx', (d) => current_xScale(d.date));
                         this.sculptor_view = current_xScale.domain().map((date) => date.getTime());
@@ -880,7 +864,8 @@
             document.getElementById('extension-privacy-manager-input-change-data-type').value = target_data_type; // Make sure this is always populated with the correct data type. Bit of a clumsy use of hidden fields, should improve later.
             //console.log(target_thing_id);
             
-            document.getElementById("extension-privacy-manager-thing-dataviz").scrollIntoView();
+            document.getElementById('extension-privacy-manager-sculptor-title').innerText = the_target.innerText;
+            document.getElementById("extension-privacy-manager-thing-display").scrollIntoView();
             //document.getElementById("extension-privacy-manager-thing-dataviz").innerHTML = '<div style="padding: 15rem 0; text-align:center"><div class="extension-privacy-manager-spinner"><div></div><div></div><div></div><div></div></div></div>';
             document.getElementById('extension-privacy-manager-input-change-old-epoch').value = '';
             this.load_thing_data(target_property_id, target_data_type);
@@ -925,14 +910,6 @@
 
             const button_change_point = document.getElementById('extension-privacy-manager-button-change-point');
             const button_create_point = document.getElementById('extension-privacy-manager-button-create-point');
-            const button_delete_point = document.getElementById('extension-privacy-manager-button-delete-point');
-            const button_delete_before = document.getElementById('extension-privacy-manager-button-delete-before');
-            const button_delete_after = document.getElementById('extension-privacy-manager-button-delete-after');
-            //const button_delete_and_below = document.getElementById('extension-privacy-manager-button-delete-and-below');
-            //const button_delete_and_above = document.getElementById('extension-privacy-manager-button-delete-and-above');
-            const button_delete_below = document.getElementById('extension-privacy-manager-button-delete-below');
-            const button_delete_above = document.getElementById('extension-privacy-manager-button-delete-above');
-
             const input_change_value = document.getElementById('extension-privacy-manager-input-change-value');
             const input_change_property_id = document.getElementById('extension-privacy-manager-input-change-property-id');
             const input_change_data_type = document.getElementById('extension-privacy-manager-input-change-data-type');
@@ -950,13 +927,7 @@
             this.print_logs = [];
             this.print_settings_changed = false;
             this.print_busy = false;
-            
-            // Offer every year from 2019 up to the current one
-            const year_dropdown = document.getElementById('extension-privacy-manager-input-year');
-            year_dropdown.innerHTML = '<option value=""></option>';
-            for (let year = new Date().getFullYear(); year >= 2019; year--) {
-                year_dropdown.add(new Option(year, year));
-            }
+            this.print_testing = false;
             
             this.log_titles = {};
             this.things_loaded = API.getThings().then(async (things) => {
@@ -997,7 +968,6 @@
             
             // Print
             tab_button_print.addEventListener('click', (target) => {
-                this.place_print_bar();
                 //console.log("showing print tab and calling printer_init");
                 //this.scan_for_printer();
                 this.show_printer_state();
@@ -1058,10 +1028,18 @@
             // BEAUTY FILTERS
             
             // Quick delete button
-            quick_delete_button.addEventListener('click', () => {
-                const duration = document.getElementById("extension-privacy-manager-quick-delete-time-dropdown").value;
+            quick_delete_button.addEventListener('click', async () => {
+                const duration_el = document.getElementById("extension-privacy-manager-quick-delete-time-dropdown");
+                const duration = duration_el.value;
                 //console.log("quick delete button pressed. duration: " + duration);
-                
+                const sure = await this.confirm({
+                    'text': 'This deletes the data of all logs for the past ' + duration_el.selectedOptions[0].text.trim() + '.',
+                    'yes': 'Yes, delete',
+                    'permanent': true
+                });
+                if(!sure){
+                    return;
+                }
 
                 window.API.postJson(
                     `/extensions/${this.id}/api/ajax`, {
@@ -1071,7 +1049,7 @@
 
                 ).then((body) => {
                     if(body['state'] != 'ok'){
-                        alert("Error: not all log data could be deleted. Please try again.");
+                        this.show_message('Not all log data could be deleted. Please try again.');
                     }
                     //thing_list.innerText = body['data'];
                     //this.show_internal_logs(body['data']);
@@ -1079,7 +1057,7 @@
                 }).catch((e) => {
                     //pre.innerText = e.toString();
                     console.log("Privacy manager: error in quick delete response: ", e);
-                    alert("Error: the log data could not be deleted");
+                    this.show_message('The log data could not be deleted.');
                 });
 
             });
@@ -1088,20 +1066,38 @@
             
             // Pruning
             document.getElementById('extension-privacy-manager-prune-check-button').addEventListener('click', () => {
+                document.getElementById('extension-privacy-manager-prune-check-button').style.display = 'none';
+                document.getElementById('extension-privacy-manager-prune-status').innerText = 'Looking at your data';
                 this.prune('check');
             });
-            document.getElementById('extension-privacy-manager-prune-button').addEventListener('click', () => {
-                const log_ids = this.get_prune_selection().map((log) => log.id);
-                if(confirm("Are you sure you want to replace the old data of " + log_ids.length + (log_ids.length == 1 ? " log" : " logs") + " with averages? This can not be undone.")){
-                    this.prune('prune', log_ids);
+            document.getElementById('extension-privacy-manager-prune-button').addEventListener('click', async () => {
+                const selection = this.get_prune_selection();
+                const removed = selection.reduce((total, log) => total + log.before - log.after, 0);
+                const sure = await this.confirm({
+                    'text': 'The old data of ' + (selection.length == 1 ? 'this log' : 'these ' + selection.length + ' logs') + ' will be replaced with averages. This removes ' + removed.toLocaleString() + ' data points.',
+                    'list': selection.map((log) => log.title),
+                    'yes': 'Yes, simplify',
+                    'permanent': true
+                });
+                if(sure){
+                    this.prune('prune', selection.map((log) => log.id));
                 }
             });
+            for(const [name, checked] of [['all', true], ['none', false]]){
+                document.getElementById('extension-privacy-manager-prune-select-' + name).addEventListener('click', () => {
+                    for(const log of this.prune_logs || []){
+                        log.checkbox.checked = checked;
+                    }
+                    this.update_prune_total();
+                });
+            }
             document.getElementById('extension-privacy-manager-prune-logs').addEventListener('change', () => {
                 this.update_prune_total();
             });
             
             // If pruning was started earlier, then show how it's going
             this.prune_logs = null;
+            this.prune_busy = '';
             this.prune('state');
             
             
@@ -1111,12 +1107,6 @@
                 //console.log("Bluetooth printer scan button clicked");
                 this.scan_for_printer();
             });
-            
-            document.getElementById('extension-privacy-manager-set-print-button').addEventListener('click', (target) => {
-                //console.log("set print button clicked");
-                this.set_print();
-            });
-            
             
             // printer test button
             document.getElementById('extension-privacy-manager-print-test-button').addEventListener('click', (target) => {
@@ -1132,11 +1122,10 @@
                 ).then((body) => {
                     //console.log(body);
                     if(body.printer_connected == false){
-                        alert("Could not connect to printer. Try turning it on and off again.");
+                        this.show_message('Could not connect to the printer. Try turning it off and on again.');
                     }
                     else if(this.debug){
                         console.log("Printer connection test was succesful");
-                        //alert("Printer is connected");
                     }
                     
                     if(typeof body.printer_connected != 'undefined'){
@@ -1147,7 +1136,6 @@
                     document.getElementById('extension-privacy-manager-print-test-button').style.display = 'block';
                 }).catch((e) => {
                     console.log("Privacy manager: error in print test: ", e);
-                    //alert('Error: could not connect to the controller');
                     document.getElementById('extension-privacy-manager-print-test-progress').style.display = 'none';
                     document.getElementById('extension-privacy-manager-print-test-button').style.display = 'block';
                     this.show_printer_connection_state(false);
@@ -1197,21 +1185,20 @@
                 }
             }
             document.getElementById('extension-privacy-manager-print-quiet').addEventListener('change', () => {
-                this.print_settings_changed = true;
+                this.print_setting_changed(document.getElementById('extension-privacy-manager-print-quiet').querySelector('.extension-privacy-manager-print-options'));
             });
-            document.getElementById('extension-privacy-manager-print-printer').addEventListener('change', () => {
-                this.print_settings_changed = true;
-                this.update_print_options();
+            document.getElementById('extension-privacy-manager-print-printer').addEventListener('change', (event) => {
+                this.print_setting_changed(event.target.parentElement, event.target);
             });
             
             
             
             // Print icon
-            document.getElementById('extension-privacy-manager-printable-icons-list').addEventListener('click', (event) => {
+            document.getElementById('extension-privacy-manager-printable-icons-list').addEventListener('click', async (event) => {
                 //console.log("print icon button clicked");
-                if(confirm("Are you sure you want to print this icon?")){
+                const filename = event.target.getAttribute('data-filename');
+                if(filename && await this.confirm({'text': 'This prints the icon.', 'yes': 'Print'})){
                     
-                    const filename = event.target.getAttribute('data-filename');
                     //console.log("filename: ", filename);
                     
                     window.API.postJson(
@@ -1221,7 +1208,7 @@
                         //console.log(body);
                         
                         if(body.state == 'error'){
-                            alert("Error, could not print the file")
+                            this.show_message('The icon could not be printed.');
                         }
                         else{
                             //console.log("image was sent to printer");
@@ -1229,7 +1216,7 @@
                         
                     }).catch((e) => {
                         console.log("Privacy manager: error in print icon: ", e);
-                        alert('Could not print icon - connection error');
+                        this.show_message('The icon could not be printed, because there is no connection to the controller.');
                     });
                 }
                 
@@ -1261,52 +1248,10 @@
             });
 
 
-            // DELETE POINT
-            button_delete_point.addEventListener('click', () => {
-                //console.log("clicked delete");
-                this.delete_handler("delete-point");
+            // DELETE POINT(S)
+            document.getElementById('extension-privacy-manager-button-delete').addEventListener('click', () => {
+                this.delete_handler(document.getElementById('extension-privacy-manager-sculptor-delete-choice').value);
             });
-
-            // DELETE ALL BEFORE
-            button_delete_before.addEventListener('click', () => {
-                //console.log("clicked delete before");
-                this.delete_handler("delete-before");
-            });
-
-            // DELETE ALL AFTER
-            button_delete_after.addEventListener('click', () => {
-                //console.log("clicked delete after");
-                this.delete_handler("delete-after");
-            });
-
-
-
-            /*
-            // DELETE AND ALL BELOW
-            button_delete_and_below.addEventListener('click', () => {
-                //console.log("clicked delete after");
-                this.delete_handler("delete-and-below");
-            });
-            
-            // DELETE AND ALL ABOVE
-            button_delete_and_above.addEventListener('click', () => {
-                //console.log("clicked delete after");
-                this.delete_handler("delete-and-above");
-            });
-            */
-            
-            // DELETE BELOW
-            button_delete_below.addEventListener('click', () => {
-                //console.log("clicked delete after");
-                this.delete_handler("delete-below");
-            });
-            
-            // DELETE ABOVE
-            button_delete_above.addEventListener('click', () => {
-                //console.log("clicked delete after");
-                this.delete_handler("delete-above");
-            });
-            
 
 
             // Get initial data
@@ -1430,26 +1375,35 @@
 
 
 
-        // Returns the timestamp selected in the date dropdowns, or null if the date is incomplete or doesn't exist
+        // Turns a date into what the date and time field needs, which is local time without milliseconds
+        date_to_field(date) {
+            const two = (number) => String(number).padStart(2, '0');
+            return String(date.getFullYear()).padStart(4, '0') + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate())
+                + 'T' + two(date.getHours()) + ':' + two(date.getMinutes()) + ':' + two(date.getSeconds());
+        }
+
+
+        // Returns the timestamp in the date and time field, or null if the date is incomplete or doesn't exist
         get_new_date() {
-            const parts = ['year','month','day','hour','minute','second','millis'].map((part) => {
-                return parseInt(document.getElementById('extension-privacy-manager-input-' + part).value, 10);
-            });
-            if(parts.some((part) => isNaN(part))){
+            let field = document.getElementById('extension-privacy-manager-input-change-date').value; // empty if the date is incomplete or doesn't exist
+            if(field.length == 16){
+                field += ':00'; // browsers may leave out the seconds if they are zero
+            }
+            const new_date = new Date(field);
+            if(field == '' || isNaN(new_date)){
                 return null;
             }
-            const [year, month, day, hour, minute, second, millis] = parts;
             
-            // Set year, month and day in one go. Setting them one by one can roll over into the next month.
-            var fresh_date = new Date(0);
-            fresh_date.setFullYear(year, month, day);
-            fresh_date.setHours(hour, minute, second, millis);
-            
-            // Reject dates that don't exist, such as 31 February
-            if(fresh_date.getMonth() != month || fresh_date.getDate() != day){
-                return null;
+            // The field doesn't have the milliseconds of the point, so those are taken from the selected point.
+            const old_date_stamp = document.getElementById('extension-privacy-manager-input-change-old-epoch').value;
+            if(old_date_stamp != ''){
+                const old_date = new Date(Number(old_date_stamp));
+                if(this.date_to_field(old_date) == field.substring(0, 19)){
+                    return Number(old_date_stamp); // Not changed. This also keeps the right hour when the clock goes back, as that hour exists twice.
+                }
+                new_date.setMilliseconds(old_date.getMilliseconds());
             }
-            return fresh_date.valueOf();
+            return new_date.valueOf();
         }
 
 
@@ -1469,7 +1423,7 @@
             var updating_property_id = document.getElementById('extension-privacy-manager-input-change-property-id').value;
             var updating_data_type = document.getElementById('extension-privacy-manager-input-change-data-type').value;
             var old_date_stamp = document.getElementById('extension-privacy-manager-input-change-old-epoch').value;
-            var new_date_stamp = this.get_new_date(); // reconnect all the pieces from the dropdowns (and the hidden milliseconds value) into the new date
+            var new_date_stamp = this.get_new_date();
             /*
 			console.log("____action = " + action);
             console.log("property = " + updating_property_id);
@@ -1515,7 +1469,7 @@
 
 
 
-        delete_handler(action) {
+        async delete_handler(action) {
             if(this.debug){
                 console.log("Deleting point(s). Action:", action);
             }
@@ -1546,7 +1500,7 @@
             }
             if (action == "delete-point") {
                 var start_date_stamp = selected_point_date
-                var end_date_stamp = selected_point_date; //this.get_new_date(); // reconnect all the pieces from the dropdowns (and the hidden milliseconds value) into the new date
+                var end_date_stamp = selected_point_date;
             } else if (action == "delete-before") {
                 var start_date_stamp = this.min_time.getTime(); //toUTCString();
                 var end_date_stamp = selected_point_date;
@@ -1563,6 +1517,35 @@
                 console.log("start_date_stamp = " + start_date_stamp);
                 console.log("value = " + value);
             }
+
+            // Without a number it is not clear what should be deleted
+            if((action == 'delete-below' || action == 'delete-above') && (value.trim() == '' || !Number.isFinite(Number(value)))){
+                this.show_message('The value must be a number, such as 20.5. Nothing was deleted.');
+                return;
+            }
+            
+            const log_title = document.getElementById('extension-privacy-manager-sculptor-title').innerText;
+            const moment = new Date(Number(selected_point_date)).toLocaleString([], {'dateStyle':'medium', 'timeStyle':'medium'});
+            const text = {
+                'delete-before': 'This deletes the selected point, of ' + moment + ', and everything before it from this log:',
+                'delete-after': 'This deletes the selected point, of ' + moment + ', and everything after it from this log:',
+                'delete-below': 'This deletes all points with a value lower than ' + value + ' from this log:',
+                'delete-above': 'This deletes all points with a value higher than ' + value + ' from this log:'
+            }[action];
+            // A single point is deleted right away
+            if(action != 'delete-point'){
+                const sure = await this.confirm({
+                    'text': 'Points that you do not see in the graph are deleted too. ' + text,
+                    'list': [log_title],
+                    'yes': 'Delete',
+                    'permanent': true
+                });
+                if(!sure){
+                    return;
+                }
+            }
+            const delete_button = document.getElementById('extension-privacy-manager-button-delete');
+            delete_button.disabled = true; // a double click should not delete twice
             options_pane.style.opacity = .5;
 
 
@@ -1588,6 +1571,7 @@
                 options_pane.style.display = 'none';
                 document.getElementById('extension-privacy-manager-input-change-old-epoch').value = "";
                 document.getElementById('extension-privacy-manager-input-change-value').value = "";
+                document.getElementById('extension-privacy-manager-sculptor-delete-choice').value = 'delete-point';
 
                 // Update the dataviz
                 this.load_thing_data(updating_property_id, updating_data_type, this.sculptor_view);
@@ -1595,10 +1579,70 @@
             }).catch((e) => {
                 console.log("Privacy manager: error in deletion handler: ", e);
                 options_pane.style.opacity = 1;
-                this.show_sculptor_error("Something went wrong");
+                this.show_sculptor_error(String(e).includes('No matching point') ? "There were no points to delete" : "Something went wrong");
+            }).finally(() => {
+                delete_button.disabled = false;
             });
 
         } // End of button delete point add listener
+
+
+
+
+        //
+        //  CONFIRMATION
+        //
+
+        // Asks if the user is sure, and waits for the answer. Escape is a no. If permanent is true, then it warns that it can't be undone.
+        confirm({text, list=[], yes, permanent=false}){
+            const get = (name) => document.getElementById('extension-privacy-manager-confirm' + name);
+            get('-text').innerText = text;
+            get('-list').innerText = '';
+            for(const name of list){
+                const item_el = document.createElement('li');
+                item_el.innerText = name;
+                get('-list').append(item_el);
+            }
+            get('-list').style.display = list.length ? 'block' : 'none';
+            get('-warning').style.display = permanent ? 'block' : 'none';
+            get('-yes').innerText = yes;
+            get('-yes').classList.toggle('extension-privacy-manager-permanent', permanent);
+            return new Promise((resolve) => {
+                get('-yes').onclick = () => {
+                    resolve(true);
+                    get('').close();
+                };
+                get('-no').onclick = () => {
+                    resolve(false);
+                    get('').close();
+                };
+                get('').onclose = () => {
+                    // Browsers may report that it closed after it was already opened again. That is not an answer to the new question.
+                    if(!get('').open){
+                        resolve(false); // does nothing if it was already answered
+                    }
+                };
+                get('').showModal(); // the rest of the page can't be used until this is closed
+            });
+        }
+
+
+
+        // Shows a message with an OK button. It has its own overlay, since it may appear while a question is still open.
+        show_message(text){
+            const message_el = document.getElementById('extension-privacy-manager-message');
+            if(message_el == null || document.getElementById('extension-privacy-manager-content').offsetParent == null){
+                console.log("Privacy manager: message: ", text);
+                return; // the addon's page is no longer shown
+            }
+            document.getElementById('extension-privacy-manager-message-text').innerText = text;
+            document.getElementById('extension-privacy-manager-message-ok').onclick = () => {
+                message_el.close();
+            };
+            if(!message_el.open){
+                message_el.showModal();
+            }
+        }
 
 
 
@@ -1618,6 +1662,9 @@
             ).then(async (body) => {
                 const things_loaded = await this.things_loaded; // the names of things are needed first
                 if(document.getElementById('extension-privacy-manager-prune-status') == null){return} // the page was closed
+                if(action == 'state' && !this.prune_busy){
+                    body['prune'].logs = null; // the page was just opened. An earlier analysis may be outdated, so start with the analyze button again
+                }
                 this.show_prune_state(body['prune'], body['message'], things_loaded);
                 if(body['prune'].busy){
                     this.prune_timeout = setTimeout(() => {this.prune('state')}, 1000);
@@ -1627,6 +1674,7 @@
                 const status_el = document.getElementById('extension-privacy-manager-prune-status');
                 if(status_el != null && action != 'state'){
                     status_el.innerText = 'Could not start. Please try again.';
+                    this.show_prune_check_button();
                 }
                 else if(status_el != null && this.prune_busy){ // pruning continues on the controller, even if the connection is lost for a moment
                     this.prune_timeout = setTimeout(() => {this.prune('state')}, 5000);
@@ -1644,13 +1692,11 @@
                 status_el.innerText = 'Looking at your data: ' + percentage;
             }
             else if(state.busy == 'prune'){
-                status_el.innerText = 'Pruning: ' + percentage + '. You can leave this page, it will continue.';
+                status_el.innerText = 'Simplifying: ' + percentage + '. You can leave this page, it will continue.';
             }
             else{
                 status_el.innerText = problem || state.error || state.message;
             }
-            document.getElementById('extension-privacy-manager-prune-check-button').disabled = Boolean(state.busy);
-            
             // Show what pruning would do
             this.prune_logs = state.busy ? null : state.logs;
             logs_el.innerText = '';
@@ -1674,10 +1720,18 @@
                     logs_el.append(label);
                 }
                 if(this.prune_logs.length == 0 && !status_el.innerText){
-                    status_el.innerText = 'There is nothing to prune. No log has enough data from over a month ago.';
+                    status_el.innerText = 'There is nothing to simplify. No log has enough data from over a month ago.';
                 }
             }
             this.update_prune_total();
+            this.show_prune_check_button();
+        }
+
+
+        // The analyze button is only useful if nothing is going on, and there are no logs to choose from
+        show_prune_check_button() {
+            const has_logs = this.prune_logs != null && this.prune_logs.length > 0;
+            document.getElementById('extension-privacy-manager-prune-check-button').style.display = this.prune_busy || has_logs ? 'none' : 'block';
         }
 
 
@@ -1861,25 +1915,15 @@
             }
         }
 
-        // Part of the page can be below the edge of the screen, and the bar with the print buttons shouldn't end up there
-        place_print_bar(){
-            const bar_el = document.getElementById('extension-privacy-manager-print-bar');
-            if(bar_el){
-                const hidden = this.view.getBoundingClientRect().bottom - window.innerHeight;
-                bar_el.style.bottom = Math.max(0, hidden / (this.view.currentCSSZoom || 1)) + 'px';
-            }
-        }
-
-
         // Loads everything on the print tab. Changes that haven't been saved yet are kept.
         show_printer_state(){
             const unsaved = this.print_settings_changed ? this.get_print_settings() : null;
             
-            Promise.all([
+            Promise.resolve(this.print_saving).then(() => Promise.all([
                 window.API.postJson(`/extensions/${this.id}/api/print_init`),
                 window.API.getLogs(),
                 window.API.getThings()
-            ]).then(([body, logs, things]) => {
+            ])).then(([body, logs, things]) => {
                 if(body.state != 'ok'){
                     throw new Error(body.message);
                 }
@@ -1903,6 +1947,9 @@
                 printer_dropdown.innerHTML = '';
                 printer_dropdown.add(new Option('No printer selected', ''));
                 for(const printer of body.printers){
+                    if(printer.duplicate && 'cups:' + printer.name != selected_printer){
+                        continue; // the same printer is also in the list with a driver
+                    }
                     const option = new Option(printer.title + (printer.raw ? ' (no driver, can not be used)' : ''), 'cups:' + printer.name);
                     option.disabled = printer.raw;
                     printer_dropdown.add(option);
@@ -1952,6 +1999,9 @@
                 this.print_logs.sort((a, b) => (b.settings ? 1 : 0) - (a.settings ? 1 : 0) || a.title.localeCompare(b.title));
                 this.generate_print_logs_list();
                 this.show_print_status(body.print);
+                if(this.print_settings_changed){
+                    this.save_print_settings(); // for example because the Bluetooth printer has now been found
+                }
                 
             }).catch((e) => {
                 console.log("Privacy manager: error in show_printer_state function", e);
@@ -2047,7 +2097,7 @@
                 options_el.append(
                     icon_el,
                     make_label('Graphs per print', make_dropdown('sections', 'Graphs per print', sections, String(settings.sections)), true),
-                    make_label('Page', make_dropdown('orientation', 'Page orientation', [['auto', 'Automatic'], ['landscape', 'Landscape'], ['portrait', 'Portrait']], settings.orientation), true),
+                    make_label('Orientation', make_dropdown('orientation', 'Orientation', [['auto', 'Automatic'], ['landscape', 'Landscape'], ['portrait', 'Portrait']], settings.orientation), true),
                     make_label('Erase the digital data that was printed', make_checkbox('delete', settings.delete)),
                     share_label
                 );
@@ -2058,8 +2108,7 @@
                 log_el.append(options_el, note_el, warning_el);
                 
                 log_el.addEventListener('change', () => {
-                    this.print_settings_changed = true;
-                    this.update_print_options();
+                    this.print_setting_changed(row_el, title_el);
                 });
                 log.element = log_el;
                 list_el.append(log_el);
@@ -2168,7 +2217,7 @@
                 note = 'Nothing will be printed or deleted until you select a printer.';
             }
             else if(!on_pages && !this.print_info['persistent']['printer_mac']){
-                note = 'Set up the Bluetooth printer below before you save.';
+                note = 'This printer will be used once you have set it up below.';
             }
             else if(!printer || !printer.confirms){
                 note = 'This printer can not confirm that the paper really came out. If it runs out of paper, data may be deleted without being printed.';
@@ -2201,37 +2250,124 @@
         }
 
 
-        set_print(){
-            const error_el = document.getElementById('extension-privacy-manager-print-settings-saved-error');
+        // Every change is saved right away. The result is shown next to what was changed: in row_el, after the element after_el or else at the end.
+        print_setting_changed(row_el, after_el=null){
+            this.print_settings_changed = true;
+            this.update_print_options();
+            if(!this.print_saved_el || !this.print_saved_el.isConnected){
+                this.print_saved_el = document.createElement('span');
+                this.print_saved_el.setAttribute('role', 'status');
+            }
+            this.show_print_saved('');
+            if(after_el){
+                after_el.after(this.print_saved_el);
+            }
+            else{
+                row_el.append(this.print_saved_el);
+            }
+            this.save_print_settings();
+        }
+
+
+        show_print_saved(text, failed=false){
+            const saved_el = this.print_saved_el;
+            clearTimeout(this.print_saved_timeout);
+            if(!saved_el){
+                return;
+            }
+            saved_el.className = failed ? 'extension-privacy-manager-print-not-saved' : 'extension-privacy-manager-print-saved';
+            saved_el.innerText = text;
+            if(failed){
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'text-button';
+                button.innerText = 'Try again';
+                button.addEventListener('click', () => this.save_print_settings());
+                saved_el.append(button);
+            }
+            else if(text != ''){
+                this.print_saved_timeout = setTimeout(() => {
+                    saved_el.innerText = '';
+                }, 3000);
+            }
+        }
+
+
+        // Saves one at a time and in the right order. If something was changed while saving, then that is saved right after it.
+        save_print_settings(){
             if(!this.print_info){
                 return; // still loading. Saving now would erase the settings.
             }
-            if(this.get_print_settings().printer == 'peripage' && !this.print_info['persistent']['printer_mac']){
-                error_el.innerText = 'The settings were not saved. First do a Bluetooth scan to find the PeriPage printer.';
-                error_el.style.display = 'block';
+            const settings = this.get_print_settings();
+            if(settings.printer == 'peripage' && !this.print_info['persistent']['printer_mac']){
+                this.print_next_save = null;
+                this.show_print_saved('Not saved yet. First do a Bluetooth scan to find the PeriPage printer.', true);
                 return;
             }
-            window.API.postJson(`/extensions/${this.id}/api/print_settings`, this.get_print_settings()).then((body) => {
-                if(body.state != 'ok'){
-                    throw new Error(body.message);
-                }
-                this.print_settings_changed = false;
-                this.print_info.print = body.print;
-                this.update_print_options();
-                this.show_print_status(body.print);
-                error_el.style.display = 'none';
-                document.getElementById('extension-privacy-manager-print-settings-saved').style.display = 'block';
-                setTimeout(() => {
-                    const saved_el = document.getElementById('extension-privacy-manager-print-settings-saved');
-                    if(saved_el){
-                        saved_el.style.display = 'none';
+            this.print_next_save = settings;
+            if(!this.print_saving){
+                this.print_saving = this.save_print_settings_now().finally(() => {
+                    this.print_saving = null;
+                });
+            }
+        }
+
+
+        async save_print_settings_now(){
+            while(this.print_next_save){
+                const settings = this.print_next_save;
+                this.print_next_save = null;
+                try{
+                    const body = await window.API.postJson(`/extensions/${this.id}/api/print_settings`, settings);
+                    if(body.state != 'ok'){
+                        throw new Error(body.message);
                     }
-                }, 2000);
-            }).catch((e) => {
-                console.log("Privacy manager: error while saving print settings: ", e);
-                error_el.innerText = 'The settings were not saved. ' + (e && e.message ? e.message : '');
-                error_el.style.display = 'block';
+                    if(this.print_next_save || !this.print_info || !document.getElementById('extension-privacy-manager-print-logs')){
+                        continue; // there is a newer change, or another page was opened
+                    }
+                    this.print_settings_changed = false;
+                    this.print_info.print = body.print;
+                    this.update_print_options();
+                    this.show_print_status(body.print);
+                    this.show_print_saved('\u2713 Saved');
+                }
+                catch(e){
+                    console.log("Privacy manager: error while saving print settings: ", e);
+                    if(!this.print_next_save){
+                        this.show_print_saved('Not saved. ' + (e && e.message ? e.message : 'Could not connect to the controller.'), true);
+                    }
+                }
+            }
+        }
+
+
+        // Shows the pages, each with a download button above it. The button is hidden in kiosk mode (see the CSS).
+        add_preview_images(preview_el, images, name){
+            images.forEach((data, index) => {
+                const source = 'data:image/png;base64,' + data;
+                const page = images.length > 1 ? ' page ' + (index + 1) : '';
+                const link = document.createElement('a');
+                link.className = 'text-button extension-privacy-manager-preview-download';
+                link.href = source;
+                link.download = (name + page).replace(/[\\/:*?"<>|]+/g, '-') + '.png';
+                link.title = 'Download' + page;
+                link.setAttribute('aria-label', 'Download' + page);
+                link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+                const image = document.createElement('img');
+                image.src = source;
+                image.alt = 'Preview of a printed page';
+                const page_el = document.createElement('div');
+                page_el.className = 'extension-privacy-manager-preview-page';
+                page_el.append(image, link);
+                preview_el.append(page_el);
             });
+        }
+
+
+        // For example 2026-12-22, in local time
+        get_file_date(timestamp){
+            const date = new Date(timestamp);
+            return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
         }
 
 
@@ -2260,46 +2396,56 @@
                     text_el.innerText += ' No data in that period: ' + body.empty.join(', ') + '.';
                 }
                 preview_el.append(text_el);
-                for(const data of body.images){
-                    const image = document.createElement('img');
-                    image.src = 'data:image/png;base64,' + data;
-                    image.alt = 'Preview of a printed page';
-                    preview_el.append(image);
-                }
+                this.add_preview_images(preview_el, body.images, 'Print preview ' + this.get_file_date(Date.now()));
             }).catch((e) => {
                 preview_el.innerText = 'Could not create the preview. ' + (e && e.message ? e.message : '');
             });
         }
 
 
-        print_now(){
-            if(this.print_settings_changed){
-                alert("You have changed the print settings. Save them first.");
+        async print_now(){
+            if(!await this.print_settings_are_saved()){
                 return;
             }
             const saved = Object.values(this.print_info ? this.print_info.print.print_logs : {});
             const deleted = saved.filter((settings) => settings.delete).map((settings) => settings.title);
-            if(confirm("This prints everything the selected logs have collected since their previous print." + (deleted.length ? " Afterwards, the printed data of these logs is deleted:\n\n" + deleted.join("\n") : " No data is deleted."))){
+            const sure = await this.confirm({
+                'text': 'This prints everything the selected logs have collected since their previous print. ' + (deleted.length ? 'Afterwards, the printed data of these logs is erased from the controller:' : 'No data is erased.'),
+                'list': deleted,
+                'yes': deleted.length ? 'Print and erase' : 'Print',
+                'permanent': deleted.length > 0
+            });
+            if(sure){
                 this.start_print('print_now');
             }
         }
 
 
-        start_print(command){
+        // Printing uses the settings on the controller, so those must be the same as what is on the page
+        async print_settings_are_saved(){
+            await this.print_saving;
             if(this.print_settings_changed){
-                alert("You have changed the print settings. Save them first.");
+                this.show_message('Your last change could not be saved, so nothing was printed. The reason is shown next to that change.');
+            }
+            return !this.print_settings_changed;
+        }
+
+
+        async start_print(command){
+            if(!await this.print_settings_are_saved()){
                 return;
             }
+            this.print_testing = command == 'print_test_page';
             window.API.postJson(`/extensions/${this.id}/api/${command}`).then((body) => {
                 if(body.state != 'ok'){
-                    alert(body.message);
+                    this.show_message(body.message);
                 }
                 else{
                     this.show_print_status(body.print);
                 }
             }).catch((e) => {
                 console.log("Privacy manager: error while starting print: ", e);
-                alert("Error: could not connect to the controller");
+                this.show_message('Could not connect to the controller.');
             });
         }
 
@@ -2415,6 +2561,7 @@
             this.period_request = (this.period_request || 0) + 1; // if something is changed in the meantime, then the response is ignored
             const request = this.period_request;
             get('note').innerText = 'Creating the preview...';
+            get('preview').classList.add('extension-privacy-manager-outdated'); // the note is below the preview, so it may be out of view
             this.period_timeout = setTimeout(() => {
                 window.API.postJson(`/extensions/${this.id}/api/print_period_preview`, settings).then((body) => {
                     if(request != this.period_request || log != this.period_log){return}
@@ -2432,19 +2579,15 @@
                         note += ' Only the first ' + body.images.length + ' sheets are shown here.';
                     }
                     if(this.period_printer == ''){
-                        note += ' To print this, first select a printer under Print, and save the settings.';
+                        note += ' To print this, first select a printer under Print.';
                     }
                     else{
                         note += ' Printer: ' + (on_roll ? 'PeriPage' : this.period_printer.replace('cups:', '').replaceAll('_', ' ')) + '.';
                     }
                     get('note').innerText = note;
                     get('preview').innerHTML = '';
-                    for(const data of body.images){
-                        const image = document.createElement('img');
-                        image.src = 'data:image/png;base64,' + data;
-                        image.alt = 'Preview of a printed page';
-                        get('preview').append(image);
-                    }
+                    get('preview').classList.remove('extension-privacy-manager-outdated');
+                    this.add_preview_images(get('preview'), body.images, log.title + ' ' + this.get_file_date(start) + ' to ' + this.get_file_date(end));
                     this.period_settings = settings;
                     get('print').disabled = this.period_printer == '' || this.period_printing;
                 }).catch((e) => {
@@ -2456,14 +2599,19 @@
         }
 
 
-        print_period(){
+        async print_period(){
             const settings = this.period_settings;
             if(!settings || this.period_printing){
                 return;
             }
             if(settings.delete){
                 const options = {'day':'numeric', 'month':'short', 'year':'numeric', 'hour':'2-digit', 'minute':'2-digit'};
-                if(!confirm("After printing, all data of " + settings.title + " between " + new Date(settings.start).toLocaleString([], options) + " and " + new Date(settings.end).toLocaleString([], options) + " is erased from the controller. This can not be undone.")){
+                const sure = await this.confirm({
+                    'text': 'After printing, all data of ' + settings.title + ' between ' + new Date(settings.start).toLocaleString([], options) + ' and ' + new Date(settings.end).toLocaleString([], options) + ' is erased from the controller.',
+                    'yes': 'Print and erase',
+                    'permanent': true
+                });
+                if(!sure){
                     return;
                 }
             }
@@ -2557,7 +2705,11 @@
             if(!status_el){
                 return; // another page was opened
             }
-            status_el.innerText = state.busy ? 'Printing...' : state.message;
+            // How the test page is going is shown next to its button
+            const test_status_el = document.getElementById('extension-privacy-manager-print-test-status');
+            status_el.innerText = '';
+            test_status_el.innerText = '';
+            (this.print_testing ? test_status_el : status_el).innerText = state.busy ? 'Printing...' : state.message;
             this.show_print_period_status(state);
             this.show_next_print(state);
             const was_busy = this.print_busy;

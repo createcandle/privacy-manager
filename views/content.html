@@ -33,7 +33,8 @@
                     <div class="extension-privacy-manager-vlak">
                         <h4>Quick delete</h4>
                         <p>This deletes ALL log data for the past...</p>
-                        <select id="extension-privacy-manager-quick-delete-time-dropdown" class="extension-privacy-manager-dropdown localization-select">
+                        <div class="extension-privacy-manager-filter-row">
+                        <select id="extension-privacy-manager-quick-delete-time-dropdown" aria-label="Period to delete" class="extension-privacy-manager-dropdown localization-select">
                             <option value="1">1 minute</option>
                             <option value="10">10 minutes</option>
                             <option value="20">20 minutes</option>
@@ -43,29 +44,52 @@
                             <option value="240">4 hours</option>
                             <option value="480">8 hours</option>
                         </select>
-                        <button id="extension-privacy-manager-quick-delete-button" class="text-button">Delete</button>
+                        <button type="button" id="extension-privacy-manager-quick-delete-button" class="text-button">Delete</button>
+                        </div>
                     </div>
 
                     <div class="extension-privacy-manager-vlak">
-                        <h4>Pruning</h4>
-                        <p>Old data can say a lot about you, and large logs are slow. This replaces detailed old data with averages:</p>
-                        <ul>
-                            <li>Less than a month old: not changed</li>
-                            <li>Over a month old: one point per day</li>
-                            <li>Over a year old: one point per week</li>
-                            <li>Over two years old: one point per month</li>
+                        <h4>Vague recollection</h4>
+                        <p>Old data can say a lot about you, and large logs are slow. This filter replaces detailed old data with averages:</p>
+                        <ul id="extension-privacy-manager-prune-explanation">
+                            <li>Less than a month old: no change</li>
+                            <li>Over a month old: average to one point per day</li>
+                            <li>Over a year old: average to one point per week</li>
+                            <li>Over two years old: average to one point per month</li>
                         </ul>
-                        <button type="button" id="extension-privacy-manager-prune-check-button" class="text-button">Check my logs</button>
+                        <svg id="extension-privacy-manager-prune-visual" viewBox="0 0 480 120" role="img" aria-label="A jagged graph becomes a graph with only a few points in the oldest part, more points in the newer parts, and no change in the newest part">
+                            <rect x="0" y="5" width="200" height="110" rx="5"/>
+                            <polyline points="10.9,72.3 12.8,63.8 14.7,43.9 16.6,61.5 18.4,57.4 20.3,52.4 22.2,69.9 24.1,55.4 25.9,50.8 27.8,44.4 29.7,76.9 31.6,68.2 33.4,78 35.3,45.1 37.2,49 39.1,76.2 40.9,31.1 42.8,28.6 44.7,39.2 46.6,37.5 48.4,55.2 50.3,59.3 52.2,34.8 54.1,55.5 55.9,50.2 57.8,49.3 59.7,60.9 61.6,43.8 63.4,47.4 65.3,31.7 67.2,48.2 69.1,44 70.9,50.8 72.8,43.3 74.7,51.6 76.6,58.4 78.4,24.5 80.3,23.2 82.2,29.2 84.1,34.9 85.9,53 87.8,58.3 89.7,58 91.6,70.9 93.4,43.3 95.3,63.7 97.2,47.5 99.1,71.8 100.9,49.1 102.8,56.3 104.7,95.7 106.6,86.6 108.4,54.7 110.3,73.6 112.2,49.3 114.1,74.2 115.9,87.7 117.8,62.1 119.7,55.5 121.6,79.3 123.4,89.1 125.3,80.3 127.2,54.5 129.1,66.6 130.9,98 132.8,94.4 134.7,102.3 136.6,102.3 138.4,71.1 140.3,97.5 142.2,78.1 144.1,80.2 145.9,88.5 147.8,60.9 149.7,84.9 151.6,59.3 153.4,81.2 155.3,66.5 157.2,75.6 159.1,73.5 160.9,42.8 162.8,51.5 164.7,74.9 166.6,49.4 168.4,79.7 170.3,70.7 172.2,48.3 174.1,55.4 175.9,76.5 177.8,32.9 179.7,64 181.6,58.3 183.4,31.8 185.3,49.2 187.2,49 189.1,58.3"/>
+                            <path d="M218 60h40m-14 -14l14 14l-14 14"/>
+                            <rect x="280" y="5" width="200" height="110" rx="5"/>
+                            <polyline points="301.2,59.7 323.8,49.1 340.6,47.2 351.9,49.4 363.1,37.2 374.4,59.2 382.8,67 388.4,71.6 394.1,70.4 399.7,65.6 405.3,74.6 410.9,86.3 416.6,91.9 422.2,85.3 425.9,88.5 427.8,60.9 429.7,84.9 431.6,59.3 433.4,81.2 435.3,66.5 437.2,75.6 439.1,73.5 440.9,42.8 442.8,51.5 444.7,74.9 446.6,49.4 448.4,79.7 450.3,70.7 452.2,48.3 454.1,55.4 455.9,76.5 457.8,32.9 459.7,64 461.6,58.3 463.4,31.8 465.3,49.2 467.2,49 469.1,58.3"/>
+                            <circle cx="301.2" cy="59.7" r="3.5"/>
+                            <circle cx="323.8" cy="49.1" r="3.5"/>
+                            <circle cx="340.6" cy="47.2" r="3"/>
+                            <circle cx="351.9" cy="49.4" r="3"/>
+                            <circle cx="363.1" cy="37.2" r="3"/>
+                            <circle cx="374.4" cy="59.2" r="3"/>
+                            <circle cx="382.8" cy="67" r="2.2"/>
+                            <circle cx="388.4" cy="71.6" r="2.2"/>
+                            <circle cx="394.1" cy="70.4" r="2.2"/>
+                            <circle cx="399.7" cy="65.6" r="2.2"/>
+                            <circle cx="405.3" cy="74.6" r="2.2"/>
+                            <circle cx="410.9" cy="86.3" r="2.2"/>
+                            <circle cx="416.6" cy="91.9" r="2.2"/>
+                            <circle cx="422.2" cy="85.3" r="2.2"/>
+                        </svg>
+                        <button type="button" id="extension-privacy-manager-prune-check-button" class="text-button">Analyze my logs</button>
                         <p id="extension-privacy-manager-prune-status" role="status"></p>
                         <div id="extension-privacy-manager-prune-result" style="display: none;">
-                            <p>
-                                Select the logs you want to prune. For a log that only records on or off, the average is how much of the time it was on. For example, 0.37 is 37 percent of the day. You then can't see anymore at what time something
-                                was turned on. You can view these averages under Sculpt, but Candle's own logs page shows them as fully on.
-                            </p>
+                            <p>Select the logs you want to simplify.</p>
+                            <div id="extension-privacy-manager-prune-select">
+                                <button type="button" id="extension-privacy-manager-prune-select-all" class="text-button">Select all</button>
+                                <button type="button" id="extension-privacy-manager-prune-select-none" class="text-button">Select none</button>
+                            </div>
                             <div id="extension-privacy-manager-prune-logs"></div>
                             <div class="extension-privacy-manager-print-row">
                                 <span id="extension-privacy-manager-prune-total"></span>
-                                <button type="button" id="extension-privacy-manager-prune-button" class="text-button">Prune the selected logs</button>
+                                <button type="button" id="extension-privacy-manager-prune-button" class="text-button">Simplify the selected logs</button>
                             </div>
                         </div>
                     </div>
@@ -90,6 +114,9 @@
                             </ul>
                         </div>
                         <div id="extension-privacy-manager-thing-display">
+                            <div id="extension-privacy-manager-sculptor-header">
+                                <h3 id="extension-privacy-manager-sculptor-title">Select a log</h3>
+                            </div>
                             <div id="extension-privacy-manager-thing-dataviz">
                                 <div id="extension-privacy-manager-sculptor-loading-data" style="display:none">
                                     <div class="extension-privacy-manager-spinner">
@@ -106,43 +133,45 @@
                                 </div>
                             </div>
                             <div id="extension-privacy-manager-sculptor-zoom" style="display: none;">
-                                <span id="extension-privacy-manager-sculptor-zoom-note" role="status"></span>
-                                <span>
-                                    <button type="button" id="extension-privacy-manager-sculptor-zoom-in" class="text-button">Zoom in</button>
+                                <span id="extension-privacy-manager-sculptor-zoom-buttons">
                                     <button type="button" id="extension-privacy-manager-sculptor-zoom-out" class="text-button">Zoom out</button>
+                                    <button type="button" id="extension-privacy-manager-sculptor-zoom-in" class="text-button">Zoom in</button>
                                     <button type="button" id="extension-privacy-manager-sculptor-zoom-reset" class="text-button">Show all</button>
-                                    <button type="button" id="extension-privacy-manager-print-period-open" class="text-button">Print this period</button>
                                 </span>
+                                <button type="button" id="extension-privacy-manager-print-period-open" class="text-button">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                    <span>Print this period</span>
+                                </button>
                             </div>
                             <div id="extension-privacy-manager-print-period" style="display: none;">
                                 <div id="extension-privacy-manager-print-period-window" role="dialog" aria-modal="true" aria-labelledby="extension-privacy-manager-print-period-title" tabindex="-1">
                                     <h3 id="extension-privacy-manager-print-period-title">Print this period</h3>
                                     <p id="extension-privacy-manager-print-period-log"></p>
-                                    <div class="extension-privacy-manager-print-options">
-                                        <label>From <input type="datetime-local" id="extension-privacy-manager-print-period-start" /></label>
-                                        <label>Until <input type="datetime-local" id="extension-privacy-manager-print-period-end" /></label>
+                                    <div id="extension-privacy-manager-print-period-options">
+                                        <div class="extension-privacy-manager-print-options">
+                                            <label>From <input type="datetime-local" id="extension-privacy-manager-print-period-start" /></label>
+                                            <label>Until <input type="datetime-local" id="extension-privacy-manager-print-period-end" /></label>
+                                        </div>
+                                        <div class="extension-privacy-manager-print-options">
+                                            <label id="extension-privacy-manager-print-period-sheets-label">Sheets of paper <select id="extension-privacy-manager-print-period-sheets" class="localization-select"></select></label>
+                                            <label><span id="extension-privacy-manager-print-period-graphs-label">Graphs per sheet</span> <select id="extension-privacy-manager-print-period-graphs" class="localization-select"></select></label>
+                                            <label>Orientation
+                                                <select id="extension-privacy-manager-print-period-orientation" class="localization-select">
+                                                    <option value="landscape">Landscape</option>
+                                                    <option value="portrait">Portrait</option>
+                                                </select>
+                                            </label>
+                                        </div>
+                                        <div class="extension-privacy-manager-print-options">
+                                            <label><input type="checkbox" id="extension-privacy-manager-print-period-delete" /><span>Erase the digital data that was printed</span></label>
+                                        </div>
                                     </div>
-                                    <div class="extension-privacy-manager-print-options">
-                                        <label id="extension-privacy-manager-print-period-sheets-label">Sheets of paper <select id="extension-privacy-manager-print-period-sheets" class="localization-select"></select></label>
-                                        <label><span id="extension-privacy-manager-print-period-graphs-label">Graphs per sheet</span> <select id="extension-privacy-manager-print-period-graphs" class="localization-select"></select></label>
-                                        <label>Orientation
-                                            <select id="extension-privacy-manager-print-period-orientation" class="localization-select">
-                                                <option value="landscape">Landscape</option>
-                                                <option value="portrait">Portrait</option>
-                                            </select>
-                                        </label>
-                                    </div>
-                                    <div class="extension-privacy-manager-print-options">
-                                        <label><input type="checkbox" id="extension-privacy-manager-print-period-delete" /> Erase the digital data that was printed</label>
-                                    </div>
-                                    <p id="extension-privacy-manager-print-period-note" role="status"></p>
                                     <div id="extension-privacy-manager-print-period-preview"></div>
+                                    <p id="extension-privacy-manager-print-period-note" role="status"></p>
                                     <div id="extension-privacy-manager-print-period-bar" class="extension-privacy-manager-print-row">
+                                        <button type="button" id="extension-privacy-manager-print-period-close" class="text-button">Close</button>
                                         <span id="extension-privacy-manager-print-period-status" role="status"></span>
-                                        <span class="extension-privacy-manager-print-row">
-                                            <button type="button" id="extension-privacy-manager-print-period-close" class="text-button">Close</button>
-                                            <button type="button" id="extension-privacy-manager-print-period-print" class="text-button" disabled>Print</button>
-                                        </span>
+                                        <button type="button" id="extension-privacy-manager-print-period-print" class="text-button" disabled>Print</button>
                                     </div>
                                 </div>
                             </div>
@@ -153,263 +182,29 @@
                                     <input type="hidden" id="extension-privacy-manager-input-change-property-id" name="extension-privacy-manager-property-id" />
                                     <input type="hidden" id="extension-privacy-manager-input-change-data-type" name="extension-privacy-manager-data-type" />
                                     <input type="hidden" id="extension-privacy-manager-input-change-old-epoch" name="extension-privacy-manager-old-epoch" />
-                                    <!--<input  type="text" id="extension-privacy-manager-input-change-date" name="extension-privacy-manager-new-date">-->
-                                    <input type="hidden" id="extension-privacy-manager-input-millis" name="extension-privacy-manager-millis" />
-                                    <div id="extension-privacy-manager-picker">
-                                        <div class="extension-privacy-manager-inline extension-privacy-manager-inline-date">
-                                            <span>
-                                                <select id="extension-privacy-manager-input-year" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="2023">2023</option>
-                                                    <option value="2022">2022</option>
-                                                    <option value="2021">2021</option>
-                                                    <option value="2020">2020</option>
-                                                    <option value="2019">2019</option>
-                                                </select>
-                                                <span>Y</span>
-                                            </span>
-                                            <span>
-                                                <select id="extension-privacy-manager-input-month" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="0">Januari</option>
-                                                    <option value="1">Februari</option>
-                                                    <option value="2">March</option>
-                                                    <option value="3">April</option>
-                                                    <option value="4">May</option>
-                                                    <option value="5">June</option>
-                                                    <option value="6">July</option>
-                                                    <option value="7">August</option>
-                                                    <option value="8">September</option>
-                                                    <option value="9">October</option>
-                                                    <option value="10">November</option>
-                                                    <option value="11">December</option>
-                                                </select>
-                                                <span>M</span>
-                                            </span>
-                                            <span>
-                                                <select id="extension-privacy-manager-input-day" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="1">01</option>
-                                                    <option value="2">02</option>
-                                                    <option value="3">03</option>
-                                                    <option value="4">04</option>
-                                                    <option value="5">05</option>
-                                                    <option value="6">06</option>
-                                                    <option value="7">07</option>
-                                                    <option value="8">08</option>
-                                                    <option value="9">09</option>
-                                                    <option value="10">10</option>
-                                                    <option value="11">11</option>
-                                                    <option value="12">12</option>
-                                                    <option value="13">13</option>
-                                                    <option value="14">14</option>
-                                                    <option value="15">15</option>
-                                                    <option value="16">16</option>
-                                                    <option value="17">17</option>
-                                                    <option value="18">18</option>
-                                                    <option value="19">19</option>
-                                                    <option value="20">20</option>
-                                                    <option value="21">21</option>
-                                                    <option value="22">22</option>
-                                                    <option value="23">23</option>
-                                                    <option value="24">24</option>
-                                                    <option value="25">25</option>
-                                                    <option value="26">26</option>
-                                                    <option value="27">27</option>
-                                                    <option value="28">28</option>
-                                                    <option value="29">29</option>
-                                                    <option value="30">30</option>
-                                                    <option value="31">31</option>
-                                                </select>
-                                                <span>D</span>
-                                            </span>
-                                        </div>
-
-                                        <div class="extension-privacy-manager-inline extension-privacy-manager-inline-time">
-                                            <span>
-                                                <select id="extension-privacy-manager-input-hour" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="0">00</option>
-                                                    <option value="1">01</option>
-                                                    <option value="2">02</option>
-                                                    <option value="3">03</option>
-                                                    <option value="4">04</option>
-                                                    <option value="5">05</option>
-                                                    <option value="6">06</option>
-                                                    <option value="7">07</option>
-                                                    <option value="8">08</option>
-                                                    <option value="9">09</option>
-                                                    <option value="10">10</option>
-                                                    <option value="11">11</option>
-                                                    <option value="12">12</option>
-                                                    <option value="13">13</option>
-                                                    <option value="14">14</option>
-                                                    <option value="15">15</option>
-                                                    <option value="16">16</option>
-                                                    <option value="17">17</option>
-                                                    <option value="18">18</option>
-                                                    <option value="19">19</option>
-                                                    <option value="20">20</option>
-                                                    <option value="21">21</option>
-                                                    <option value="22">22</option>
-                                                    <option value="23">23</option>
-                                                </select>
-                                                <span>h</span>
-                                            </span>
-                                            <span>
-                                                <select id="extension-privacy-manager-input-minute" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="0">00</option>
-                                                    <option value="1">01</option>
-                                                    <option value="2">02</option>
-                                                    <option value="3">03</option>
-                                                    <option value="4">04</option>
-                                                    <option value="5">05</option>
-                                                    <option value="6">06</option>
-                                                    <option value="7">07</option>
-                                                    <option value="8">08</option>
-                                                    <option value="9">09</option>
-                                                    <option value="10">10</option>
-                                                    <option value="11">11</option>
-                                                    <option value="12">12</option>
-                                                    <option value="13">13</option>
-                                                    <option value="14">14</option>
-                                                    <option value="15">15</option>
-                                                    <option value="16">16</option>
-                                                    <option value="17">17</option>
-                                                    <option value="18">18</option>
-                                                    <option value="19">19</option>
-                                                    <option value="20">20</option>
-                                                    <option value="21">21</option>
-                                                    <option value="22">22</option>
-                                                    <option value="23">23</option>
-                                                    <option value="24">24</option>
-                                                    <option value="25">25</option>
-                                                    <option value="26">26</option>
-                                                    <option value="27">27</option>
-                                                    <option value="28">28</option>
-                                                    <option value="29">29</option>
-                                                    <option value="30">30</option>
-                                                    <option value="31">31</option>
-                                                    <option value="32">32</option>
-                                                    <option value="33">33</option>
-                                                    <option value="34">34</option>
-                                                    <option value="35">35</option>
-                                                    <option value="36">36</option>
-                                                    <option value="37">37</option>
-                                                    <option value="38">38</option>
-                                                    <option value="39">39</option>
-                                                    <option value="40">40</option>
-                                                    <option value="41">41</option>
-                                                    <option value="42">42</option>
-                                                    <option value="43">43</option>
-                                                    <option value="44">44</option>
-                                                    <option value="45">45</option>
-                                                    <option value="46">46</option>
-                                                    <option value="47">47</option>
-                                                    <option value="48">48</option>
-                                                    <option value="49">49</option>
-                                                    <option value="50">50</option>
-                                                    <option value="51">51</option>
-                                                    <option value="52">52</option>
-                                                    <option value="53">53</option>
-                                                    <option value="54">54</option>
-                                                    <option value="55">55</option>
-                                                    <option value="56">56</option>
-                                                    <option value="57">57</option>
-                                                    <option value="58">58</option>
-                                                    <option value="59">59</option>
-                                                </select>
-                                                <span>m</span>
-                                            </span>
-                                            <span>
-                                                <select id="extension-privacy-manager-input-second" class="extension-privacy-manager-input-date-dropdown" style="width: auto;">
-                                                    <option value=""></option>
-                                                    <option value="0">00</option>
-                                                    <option value="1">01</option>
-                                                    <option value="2">02</option>
-                                                    <option value="3">03</option>
-                                                    <option value="4">04</option>
-                                                    <option value="5">05</option>
-                                                    <option value="6">06</option>
-                                                    <option value="7">07</option>
-                                                    <option value="8">08</option>
-                                                    <option value="9">09</option>
-                                                    <option value="10">10</option>
-                                                    <option value="11">11</option>
-                                                    <option value="12">12</option>
-                                                    <option value="13">13</option>
-                                                    <option value="14">14</option>
-                                                    <option value="15">15</option>
-                                                    <option value="16">16</option>
-                                                    <option value="17">17</option>
-                                                    <option value="18">18</option>
-                                                    <option value="19">19</option>
-                                                    <option value="20">20</option>
-                                                    <option value="21">21</option>
-                                                    <option value="22">22</option>
-                                                    <option value="23">23</option>
-                                                    <option value="24">24</option>
-                                                    <option value="25">25</option>
-                                                    <option value="26">26</option>
-                                                    <option value="27">27</option>
-                                                    <option value="28">28</option>
-                                                    <option value="29">29</option>
-                                                    <option value="30">30</option>
-                                                    <option value="31">31</option>
-                                                    <option value="32">32</option>
-                                                    <option value="33">33</option>
-                                                    <option value="34">34</option>
-                                                    <option value="35">35</option>
-                                                    <option value="36">36</option>
-                                                    <option value="37">37</option>
-                                                    <option value="38">38</option>
-                                                    <option value="39">39</option>
-                                                    <option value="40">40</option>
-                                                    <option value="41">41</option>
-                                                    <option value="42">42</option>
-                                                    <option value="43">43</option>
-                                                    <option value="44">44</option>
-                                                    <option value="45">45</option>
-                                                    <option value="46">46</option>
-                                                    <option value="47">47</option>
-                                                    <option value="48">48</option>
-                                                    <option value="49">49</option>
-                                                    <option value="50">50</option>
-                                                    <option value="51">51</option>
-                                                    <option value="52">52</option>
-                                                    <option value="53">53</option>
-                                                    <option value="54">54</option>
-                                                    <option value="55">55</option>
-                                                    <option value="56">56</option>
-                                                    <option value="57">57</option>
-                                                    <option value="58">58</option>
-                                                    <option value="59">59</option>
-                                                </select>
-                                                <span>s</span>
-                                            </span>
+                                    <div id="extension-privacy-manager-sculptor-point-fields">
+                                        <label id="extension-privacy-manager-sculptor-value">Value
+                                            <input type="text" id="extension-privacy-manager-input-change-value" name="extension-privacy-manager-new-value" autocomplete="off"/>
+                                        </label>
+                                        <label id="extension-privacy-manager-sculptor-date">Date and time
+                                            <input type="datetime-local" step="1" id="extension-privacy-manager-input-change-date" name="extension-privacy-manager-new-date"/>
+                                        </label>
+                                        <div id="extension-privacy-manager-options-pane-buttons">
+                                            <button type="button" id="extension-privacy-manager-button-change-point" class="extension-privacy-manager-button">Save change</button>
+                                            <button type="button" id="extension-privacy-manager-button-create-point" class="extension-privacy-manager-button">Add new point</button>
                                         </div>
                                     </div>
-
-                                    <div>
-                                        <input type="text" id="extension-privacy-manager-input-change-value" name="extension-privacy-manager-new-value" placeholder="Value"/>
-                                    </div>
-
-                                    <div id="extension-privacy-manager-options-pane-buttons" class="extension-privacy-manager-inline">
-                                        <button type="button" id="extension-privacy-manager-button-change-point" class="extension-privacy-manager-button">Change</button>
-
-                                        <button type="button" id="extension-privacy-manager-button-create-point" class="extension-privacy-manager-button">Create</button>
-
-                                        <button type="button" id="extension-privacy-manager-button-delete-point" class="extension-privacy-manager-button">Delete</button>
-                                        <button type="button" id="extension-privacy-manager-button-delete-before" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete, and all before</button>
-                                        <button type="button" id="extension-privacy-manager-button-delete-after" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete, and all after</button>
-                                        
-                                        <button type="button" id="extension-privacy-manager-button-delete-below" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete below</button>
-                                        <button type="button" id="extension-privacy-manager-button-delete-above" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete above</button>
-                                        <!--
-                                        <button type="button" id="extension-privacy-manager-button-delete-and-below" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete, and all below</button>
-                                        <button type="button" id="extension-privacy-manager-button-delete-and-above" class="extension-privacy-manager-button extension-privacy-manager-button-extra">Delete, and all above</button>
-                                        -->
+                                    <div id="extension-privacy-manager-sculptor-delete">
+                                        <label>Delete
+                                            <select id="extension-privacy-manager-sculptor-delete-choice" class="localization-select">
+                                                <option value="delete-point">Only this point</option>
+                                                <option value="delete-before">This point and all before it</option>
+                                                <option value="delete-after">This point and all after it</option>
+                                                <option value="delete-below">All points with a lower value</option>
+                                                <option value="delete-above">All points with a higher value</option>
+                                            </select>
+                                        </label>
+                                        <button type="button" id="extension-privacy-manager-button-delete" class="extension-privacy-manager-button">Delete</button>
                                     </div>
                                 </div>
                                 <div id="extension-privacy-manager-thing-options-value"></div>
@@ -448,6 +243,7 @@
                             <select id="extension-privacy-manager-print-printer" class="localization-select" aria-label="Printer"></select>
                             <button type="button" class="btn text-button" id="extension-privacy-manager-print-test-page-button">Print test page</button>
                         </div>
+                        <p id="extension-privacy-manager-print-test-status" role="status"></p>
                         <p id="extension-privacy-manager-print-printer-note"></p>
 
                         <div id="extension-privacy-manager-print-bluetooth" style="display: none;">
@@ -475,25 +271,28 @@
                     <div class="extension-privacy-manager-vlak">
                         <p>
                             These are all the things that are currently collecting data. Each print covers the time since the previous print, and only what has been printed is deleted. Data from before you turned on printing is not touched. You
-                            can remove that under Sculpt.
+                            can remove or print that under Sculpt.
                         </p>
                         <div id="extension-privacy-manager-print-logs">Loading...</div>
                         <p id="extension-privacy-manager-print-paper"></p>
-                        <div class="extension-privacy-manager-flex-align-right">
+                        <p id="extension-privacy-manager-print-next" style="display: none;"></p>
+                        <div id="extension-privacy-manager-print-buttons" class="extension-privacy-manager-print-row">
+                            <button type="button" class="btn text-button" id="extension-privacy-manager-print-now-button">Print now</button>
+                            <span id="extension-privacy-manager-print-status" role="status"></span>
                             <button type="button" class="btn text-button" id="extension-privacy-manager-print-preview-button">Preview</button>
                         </div>
                         <div id="extension-privacy-manager-print-preview"></div>
                     </div>
 
-                    <h3>Step 3: Quiet hours</h3>
+                    <h3>Settings</h3>
                     <div id="extension-privacy-manager-print-quiet" class="extension-privacy-manager-vlak">
                         <div class="extension-privacy-manager-print-options">
-                            <label><input type="checkbox" id="extension-privacy-manager-print-quiet-enabled" /> Shhh, don't print between</label>
+                            <label><input type="checkbox" id="extension-privacy-manager-print-quiet-enabled" /><span>Shhh, don't print between</span></label>
                             <select id="extension-privacy-manager-print-quiet-start" class="localization-select" aria-label="Start of the quiet hours"></select>
                             <span>and</span>
                             <select id="extension-privacy-manager-print-quiet-end" class="localization-select" aria-label="End of the quiet hours"></select>
                         </div>
-                        <p>Scheduled prints are saved up until the quiet hours are over, and are then combined to save paper. If you start a print yourself, then it's always printed right away.</p>
+                        <p>Scheduled prints are saved up until the quiet hours are over.</p>
                     </div>
 
                     <div id="extension-privacy-manager-printable-icons-container" class="extension-privacy-manager-show-if-printer-connected">
@@ -518,18 +317,6 @@
                         </div>
                     </div>
 
-                    <div id="extension-privacy-manager-print-bar">
-                        <div id="extension-privacy-manager-print-next" style="display: none;"></div>
-                        <div id="extension-privacy-manager-print-settings-saved" style="display: none;">Settings were saved</div>
-                        <div id="extension-privacy-manager-print-settings-saved-error" style="display: none;"></div>
-                        <div class="extension-privacy-manager-print-row">
-                            <span id="extension-privacy-manager-print-status" role="status"></span>
-                            <span class="extension-privacy-manager-print-row">
-                                <button type="button" class="btn text-button" id="extension-privacy-manager-print-now-button">Print now</button>
-                                <button type="button" class="btn text-button" id="extension-privacy-manager-set-print-button">Save settings</button>
-                            </span>
-                        </div>
-                    </div>
                 </div>
 
                 <div id="extension-privacy-manager-tab-help" class="extension-privacy-manager-tab extension-privacy-manager-centered-page">
@@ -562,6 +349,26 @@
                     <p>If you were, for example, collecting data about health or sexual activity, then this option might be very valuable.</p>
                 </div>
             </div>
+
+            <!-- Used instead of the browser's own confirm() -->
+            <dialog id="extension-privacy-manager-confirm" class="extension-privacy-manager-dialog" aria-labelledby="extension-privacy-manager-confirm-title">
+                <h3 id="extension-privacy-manager-confirm-title">Are you sure?</h3>
+                <p id="extension-privacy-manager-confirm-text"></p>
+                <ul id="extension-privacy-manager-confirm-list"></ul>
+                <p id="extension-privacy-manager-confirm-warning">This can not be undone.</p>
+                <div class="extension-privacy-manager-print-row">
+                    <button type="button" id="extension-privacy-manager-confirm-no" class="text-button" autofocus>Cancel</button>
+                    <button type="button" id="extension-privacy-manager-confirm-yes" class="text-button"></button>
+                </div>
+            </dialog>
+
+            <!-- Used instead of the browser's own alert() -->
+            <dialog id="extension-privacy-manager-message" class="extension-privacy-manager-dialog" aria-labelledby="extension-privacy-manager-message-text">
+                <p id="extension-privacy-manager-message-text"></p>
+                <div class="extension-privacy-manager-flex-align-right">
+                    <button type="button" id="extension-privacy-manager-message-ok" class="text-button" autofocus>OK</button>
+                </div>
+            </dialog>
 
             <div id="extension-privacy-manager-debug-warning" style="display: none;">
                 <h2>Debugging is enabled</h2>

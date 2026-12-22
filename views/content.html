@@ -36,6 +36,7 @@
                         <select id="extension-privacy-manager-quick-delete-time-dropdown" class="extension-privacy-manager-dropdown localization-select">
                             <option value="1">1 minute</option>
                             <option value="10">10 minutes</option>
+                            <option value="20">20 minutes</option>
                             <option value="30" selected>30 minutes</option>
                             <option value="60">1 hour</option>
                             <option value="120">2 hours</option>
@@ -43,6 +44,30 @@
                             <option value="480">8 hours</option>
                         </select>
                         <button id="extension-privacy-manager-quick-delete-button" class="text-button">Delete</button>
+                    </div>
+
+                    <div class="extension-privacy-manager-vlak">
+                        <h4>Pruning</h4>
+                        <p>Old data can say a lot about you, and large logs are slow. This replaces detailed old data with averages:</p>
+                        <ul>
+                            <li>Less than a month old: not changed</li>
+                            <li>Over a month old: one point per day</li>
+                            <li>Over a year old: one point per week</li>
+                            <li>Over two years old: one point per month</li>
+                        </ul>
+                        <button type="button" id="extension-privacy-manager-prune-check-button" class="text-button">Check my logs</button>
+                        <p id="extension-privacy-manager-prune-status" role="status"></p>
+                        <div id="extension-privacy-manager-prune-result" style="display: none;">
+                            <p>
+                                Select the logs you want to prune. For a log that only records on or off, the average is how much of the time it was on. For example, 0.37 is 37 percent of the day. You then can't see anymore at what time something
+                                was turned on. You can view these averages under Sculpt, but Candle's own logs page shows them as fully on.
+                            </p>
+                            <div id="extension-privacy-manager-prune-logs"></div>
+                            <div class="extension-privacy-manager-print-row">
+                                <span id="extension-privacy-manager-prune-total"></span>
+                                <button type="button" id="extension-privacy-manager-prune-button" class="text-button">Prune the selected logs</button>
+                            </div>
+                        </div>
                     </div>
 
                     <!--<p>Note: this addon massages data as quickly as possible, but in the logs may retain some data from the last few seconds.</p>-->
@@ -78,6 +103,47 @@
                                 <svg id="extension-privacy-manager-thing-dataviz-svg" height="400"></svg>
                                 <div id="extension-privacy-manager-sculptor-hoverer">
                                     <div id="extension-privacy-manager-sculptor-hoverer-value"></div>
+                                </div>
+                            </div>
+                            <div id="extension-privacy-manager-sculptor-zoom" style="display: none;">
+                                <span id="extension-privacy-manager-sculptor-zoom-note" role="status"></span>
+                                <span>
+                                    <button type="button" id="extension-privacy-manager-sculptor-zoom-in" class="text-button">Zoom in</button>
+                                    <button type="button" id="extension-privacy-manager-sculptor-zoom-out" class="text-button">Zoom out</button>
+                                    <button type="button" id="extension-privacy-manager-sculptor-zoom-reset" class="text-button">Show all</button>
+                                    <button type="button" id="extension-privacy-manager-print-period-open" class="text-button">Print this period</button>
+                                </span>
+                            </div>
+                            <div id="extension-privacy-manager-print-period" style="display: none;">
+                                <div id="extension-privacy-manager-print-period-window" role="dialog" aria-modal="true" aria-labelledby="extension-privacy-manager-print-period-title" tabindex="-1">
+                                    <h3 id="extension-privacy-manager-print-period-title">Print this period</h3>
+                                    <p id="extension-privacy-manager-print-period-log"></p>
+                                    <div class="extension-privacy-manager-print-options">
+                                        <label>From <input type="datetime-local" id="extension-privacy-manager-print-period-start" /></label>
+                                        <label>Until <input type="datetime-local" id="extension-privacy-manager-print-period-end" /></label>
+                                    </div>
+                                    <div class="extension-privacy-manager-print-options">
+                                        <label id="extension-privacy-manager-print-period-sheets-label">Sheets of paper <select id="extension-privacy-manager-print-period-sheets" class="localization-select"></select></label>
+                                        <label><span id="extension-privacy-manager-print-period-graphs-label">Graphs per sheet</span> <select id="extension-privacy-manager-print-period-graphs" class="localization-select"></select></label>
+                                        <label>Orientation
+                                            <select id="extension-privacy-manager-print-period-orientation" class="localization-select">
+                                                <option value="landscape">Landscape</option>
+                                                <option value="portrait">Portrait</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <div class="extension-privacy-manager-print-options">
+                                        <label><input type="checkbox" id="extension-privacy-manager-print-period-delete" /> Erase the digital data that was printed</label>
+                                    </div>
+                                    <p id="extension-privacy-manager-print-period-note" role="status"></p>
+                                    <div id="extension-privacy-manager-print-period-preview"></div>
+                                    <div id="extension-privacy-manager-print-period-bar" class="extension-privacy-manager-print-row">
+                                        <span id="extension-privacy-manager-print-period-status" role="status"></span>
+                                        <span class="extension-privacy-manager-print-row">
+                                            <button type="button" id="extension-privacy-manager-print-period-close" class="text-button">Close</button>
+                                            <button type="button" id="extension-privacy-manager-print-period-print" class="text-button" disabled>Print</button>
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
                             <div id="extension-privacy-manager-thing-options">
@@ -371,87 +437,63 @@
                     <img id="extension-privacy-manager-pp-header" src="/extensions/privacy-manager/images/pp-printer-icon.svg" />
 
                     <p>
-                        If you connect a PeriPage Bluetooth printer, then you can print your log data to paper at regular intervals. For example, each day at midnight you could print all the data that was collected during the day. After the
-                        print is complete, the log's data will be deleted from the system. So at the end of the day, the paper print will be the only copy of your data that remains.
+                        Here you can have your log data printed on paper at regular intervals, for example every day at midnight. Once the print is done, the printed data can be deleted from the system. The paper is then the only copy
+                        that remains.
                     </p>
-                    <p>This is an interesting option to have for very sensitive data. For example, you could print data about your health, and be sure that no digital copy remains.</p>
+                    <p>This is an interesting option to have for very sensitive data. For example, you could print data about your health to show to a health care professional, without a digital copy lingering around.</p>
 
-                    <h3>Step 1: Connect a printer</h3>
+                    <h3>Step 1: Select a printer</h3>
                     <div class="extension-privacy-manager-vlak">
-                        <p>
-                            If you have scanned for a printer and found it, it's details will be shown below. If no printer has been found yet, click on the scan button to initiate a Bluetooth scan. Make sure the printer is on and ready to
-                            connect before you start a scan.
-                        </p>
-                        <div id="extension-privacy-manager-printer-list">
-                            <span><span id="extension-privacy-manager-printer-connected"></span><span id="extension-privacy-manager-printer-list-name"></span></span> <span id="extension-privacy-manager-printer-list-mac"></span>
+                        <div class="extension-privacy-manager-print-row">
+                            <select id="extension-privacy-manager-print-printer" class="localization-select" aria-label="Printer"></select>
+                            <button type="button" class="btn text-button" id="extension-privacy-manager-print-test-page-button">Print test page</button>
                         </div>
-                        <div id="extension-privacy-manager-print-busy-scanning" style="display: none;">Scanning for PeriPage Printer...</div>
-                        <div id="extension-privacy-manager-print-test-progress" style="display: none;">Trying to connect to the printer...</div>
+                        <p id="extension-privacy-manager-print-printer-note"></p>
 
-                        <div class="extension-privacy-manager-flex-align-right">
-                            <button type="button" class="btn text-button" id="extension-privacy-manager-forget-printer-button" style="display: none;">Remove printer</button>
-                            <button type="button" class="btn text-button" id="extension-privacy-manager-print-test-button" style="display: none;">Test connection</button>
-                            <button type="button" class="btn text-button" id="extension-privacy-manager-start-bluetooth-scan-button">Bluetooth scan</button>
-                        </div>
-                    </div>
+                        <div id="extension-privacy-manager-print-bluetooth" style="display: none;">
+                            <h4>PeriPage Bluetooth printer</h4>
+                            <p>
+                                If you have scanned for a printer and found it, its details will be shown below. If no printer has been found yet, click on the scan button to initiate a Bluetooth scan. Make sure the printer is on and ready
+                                to connect before you start a scan.
+                            </p>
+                            <div id="extension-privacy-manager-printer-list">
+                                <span><span id="extension-privacy-manager-printer-connected"></span><span id="extension-privacy-manager-printer-list-name"></span></span> <span id="extension-privacy-manager-printer-list-mac"></span>
+                            </div>
+                            <div id="extension-privacy-manager-print-busy-scanning" style="display: none;">Scanning for PeriPage Printer...</div>
+                            <div id="extension-privacy-manager-print-test-progress" style="display: none;">Trying to connect to the printer...</div>
+                            <p id="extension-privacy-manager-print-scan-result" class="extension-privacy-manager-print-warning" role="status" style="display: none;"></p>
 
-                    <h3>Step 2: Print settings</h3>
-                    <div id="extension-privacy-manager-print-settings-container" class="extension-privacy-manager-vlak">
-                        <h4>Log to print</h4>
-                        <p>Which log should be printed to paper?</p>
-                        <div id="extension-privacy-manager-printer-log-dropdown-container">
-                            <!--<select id="extension-privacy-manager-printer-log-dropdown" class="localization-select">
-                                <option value="none">None</option>
-                            </select>-->
-                            <div class="localization-select" style="padding: 0.8rem 0 0 1rem; height: 3rem;">Loading...</div>
-                        </div>
-
-                        <h4>Print interval</h4>
-                        <p>Select the frequency at which the data should be printed and then deleted.</p>
-                        <div id="extension-privacy-manager-printer-log-dropdown-container">
-                            <select id="extension-privacy-manager-printer-interval-dropdown" class="localization-select">
-                                <option value="none">Disabled</option>
-                                <option value="hourly">On the hour</option>
-                                <option value="3hourly">Every 3 hours</option>
-                                <option value="6hourly">Every 6 hours</option>
-                                <option value="12hourly">Every 12 hours</option>
-                                <option value="daily">At midnight</option>
-                                <option value="weekly">Sunday at midnight</option>
-                            </select>
-                        </div>
-
-                        <h4>Print rotation</h4>
-                        <p>
-                            You can rotate the image before it's printed. Using 270 degrees looks great, but will use more paper. If you set it to automatic, it will switch between no rotation and 270 degrees depending on how much data
-                            there is to print.
-                        </p>
-                        <p>Be advised: if you have set the log to be printed at a rotation of 270 degrees, and if you have a large amount of collected data, then the print may be quite long.</p>
-                        <div id="extension-privacy-manager-printer-log-dropdown-container">
-                            <select id="extension-privacy-manager-printer-rotation-dropdown" class="localization-select">
-                                <option value="0">No rotation</option>
-                                <option value="90">90 degrees</option>
-                                <option value="180">180 degrees</option>
-                                <option value="270">270 degrees</option>
-                                <option value="auto">Automatic</option>
-                            </select>
-                        </div>
-
-                        <div class="extension-privacy-manager-flex-align-right">
-                            <button type="button" class="btn text-button" id="extension-privacy-manager-set-print-button">Save settings</button>
-                        </div>
-                        <div id="extension-privacy-manager-print-settings-saved" style="display: none;">Settings were saved</div>
-                        <div id="extension-privacy-manager-print-settings-saved-error" style="display: none;">Connection error, could not save settings</div>
-                    </div>
-
-                    <div id="extension-privacy-manager-clean-slate-container" class="extension-privacy-manager-show-if-printer-connected">
-                        <h3>Print now</h3>
-                        <div class="extension-privacy-manager-vlak">
-                            <p>Currently the log called <span id="extension-privacy-manager-selected-log-to-print" style="font-style: italic;">...</span> is set to have it's data always printed, and then deleted, at regular intervals.</p>
-                            <p>If you want you can print all the collected data right now.</p>
                             <div class="extension-privacy-manager-flex-align-right">
-                                <button type="button" class="btn text-button" id="extension-privacy-manager-print-now-button">Print now</button>
+                                <button type="button" class="btn text-button" id="extension-privacy-manager-forget-printer-button" style="display: none;">Remove printer</button>
+                                <button type="button" class="btn text-button" id="extension-privacy-manager-print-test-button" style="display: none;">Test connection</button>
+                                <button type="button" class="btn text-button" id="extension-privacy-manager-start-bluetooth-scan-button">Bluetooth scan</button>
                             </div>
                         </div>
+                    </div>
+
+                    <h3>Step 2: Select logs for scheduled printing</h3>
+                    <div class="extension-privacy-manager-vlak">
+                        <p>
+                            These are all the things that are currently collecting data. Each print covers the time since the previous print, and only what has been printed is deleted. Data from before you turned on printing is not touched. You
+                            can remove that under Sculpt.
+                        </p>
+                        <div id="extension-privacy-manager-print-logs">Loading...</div>
+                        <p id="extension-privacy-manager-print-paper"></p>
+                        <div class="extension-privacy-manager-flex-align-right">
+                            <button type="button" class="btn text-button" id="extension-privacy-manager-print-preview-button">Preview</button>
+                        </div>
+                        <div id="extension-privacy-manager-print-preview"></div>
+                    </div>
+
+                    <h3>Step 3: Quiet hours</h3>
+                    <div id="extension-privacy-manager-print-quiet" class="extension-privacy-manager-vlak">
+                        <div class="extension-privacy-manager-print-options">
+                            <label><input type="checkbox" id="extension-privacy-manager-print-quiet-enabled" /> Shhh, don't print between</label>
+                            <select id="extension-privacy-manager-print-quiet-start" class="localization-select" aria-label="Start of the quiet hours"></select>
+                            <span>and</span>
+                            <select id="extension-privacy-manager-print-quiet-end" class="localization-select" aria-label="End of the quiet hours"></select>
+                        </div>
+                        <p>Scheduled prints are saved up until the quiet hours are over, and are then combined to save paper. If you start a print yourself, then it's always printed right away.</p>
                     </div>
 
                     <div id="extension-privacy-manager-printable-icons-container" class="extension-privacy-manager-show-if-printer-connected">
@@ -473,6 +515,19 @@
                                 <img data-filename="disable-voice-recognition.png" src="/extensions/privacy-manager/images/disable-voice-recognition.png" alt="Ask us to disable voice recognition" />
                                 <img data-filename="disable-data-collection.png" src="/extensions/privacy-manager/images/disable-data-collection.png" alt="Ask us to disable data collection" />
                             </div>
+                        </div>
+                    </div>
+
+                    <div id="extension-privacy-manager-print-bar">
+                        <div id="extension-privacy-manager-print-next" style="display: none;"></div>
+                        <div id="extension-privacy-manager-print-settings-saved" style="display: none;">Settings were saved</div>
+                        <div id="extension-privacy-manager-print-settings-saved-error" style="display: none;"></div>
+                        <div class="extension-privacy-manager-print-row">
+                            <span id="extension-privacy-manager-print-status" role="status"></span>
+                            <span class="extension-privacy-manager-print-row">
+                                <button type="button" class="btn text-button" id="extension-privacy-manager-print-now-button">Print now</button>
+                                <button type="button" class="btn text-button" id="extension-privacy-manager-set-print-button">Save settings</button>
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -501,7 +556,7 @@
                     </p>
                     <h4>Print</h4>
                     <p>
-                        By connecting a little Bluetooth printer, you can make sure that your sensor data isn't even stored on the smart home controller anymore. The data is turned into a paper trail, giving a new level of control over your
+                        By connecting a printer, you can make sure that your sensor data isn't even stored on the smart home controller anymore. The data is turned into a paper trail, giving a new level of control over your
                         data by making the data tangible. With a paper printout you can be sure there is only one copy, and it's very easy to dispose of that copy.
                     </p>
                     <p>If you were, for example, collecting data about health or sexual activity, then this option might be very valuable.</p>

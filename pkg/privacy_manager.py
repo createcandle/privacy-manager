@@ -11,8 +11,6 @@ import ppa6
 import time as time_module
 #from time import sleep
 #from datetime import datetime, timedelta
-import pygal
-from pygal.style import Style
 import sqlite3
 import requests
 import threading
@@ -36,12 +34,18 @@ except:
     sys.exit(1)
     
 from .privacy_manager_adapter import *
+from .log_printer import LogPrinter, get_cups_printers, INTERVALS, AUTO_SECTIONS, ROWS_PER_PAGE
+from .log_pruner import LogPruner
 
 print = functools.partial(print, flush=True)
 
 
 
 _TIMEOUT = 3
+
+# How much of a log the sculptor shows at once
+SCULPTOR_STEPS = 600
+MAX_SCULPTOR_POINTS = 1500
 
 _CONFIG_PATHS = [
     os.path.join(os.path.expanduser('~'), '.webthings', 'config'),
@@ -65,6 +69,8 @@ class PrivacyManagerAPIHandler(APIHandler):
         self.DEBUG = False
         
         self.adapter = None    
+        self.running = True
+        self.save_lock = threading.Lock()
         
         self.things = [] # Holds all the things, updated via the API. Used to display a nicer thing name instead of the technical internal ID.
         self.data_types_lookup_table = {}
@@ -85,9 +91,8 @@ class PrivacyManagerAPIHandler(APIHandler):
         self.printer_connected = False
         self.printer_connection_counter = 0
         self.printer_contrast = 1
+        self.printer_lock = threading.RLock() # only one thing can be printed at a time
         self.do_not_delete_after_printing = False # only used during development
-        self.should_print_log_name = False
-        self.date_string_to_print = ""
         self.power_timeout_set = False
         self.last_printer_check_time = 0
         self.printer_disconnected_counter = 0
@@ -128,7 +133,6 @@ class PrivacyManagerAPIHandler(APIHandler):
             self.log_dir_path = os.path.join(self.user_profile['baseDir'], 'log')
             self.log_db_path = os.path.join(self.log_dir_path, 'logs.sqlite3')
             self.persistence_file_path = os.path.join(self.user_profile['dataDir'], self.addon_name, 'persistence.json')
-            self.chart_png_file_path = os.path.join(self.user_profile['dataDir'], self.addon_name, 'chart.png')
             
             self.external_picture_drop_dir = os.path.join(self.user_profile['dataDir'], self.addon_name, 'printme')
             
@@ -177,32 +181,20 @@ class PrivacyManagerAPIHandler(APIHandler):
             self.persistent_data['duration'] = 30
             should_save_persistent_data = True
         
-        if 'printer_log_name' not in self.persistent_data:
-            self.persistent_data['printer_log_name'] = ""
-            should_save_persistent_data = True
-            
         if 'printer_contrast' not in self.persistent_data:
             self.persistent_data['printer_contrast'] = 'medium'
-            should_save_persistent_data = True
-        
-        if 'printer_interval' not in self.persistent_data:
-            self.persistent_data['printer_interval'] = 'none'
             should_save_persistent_data = True
         
         if should_save_persistent_data:
             self.save_persistent_data()
         
+        self.log_printer = LogPrinter(self)
+        self.log_pruner = LogPruner(self)
+        
         self.get_logs_list()
         
         self.connect_to_printer()
         
-        if self.printer != None:
-            if not os.path.isdir(self.external_picture_drop_dir):
-                if self.DEBUG:
-                    print("Creating image dropoff directory")
-                os.makedirs(self.external_picture_drop_dir)
-            
-            #os.system('rm ' + str(self.external_picture_drop_dir) + '/*') # maybe a bit too dangerous
         
         
         try:
@@ -224,6 +216,8 @@ class PrivacyManagerAPIHandler(APIHandler):
         except Exception as ex:
             print("Error starting the clock thread: " + str(ex))
         
+        self.log_printer.start()
+        
 
         if self.DEBUG:
             print("Privacy manager init complete")
@@ -234,94 +228,26 @@ class PrivacyManagerAPIHandler(APIHandler):
         
 
     def clock(self):
-        """ Runs continuously, used by the printer """
+        """ Runs continuously. Cleans up internal logs, and keeps the connection to the Bluetooth printer alive """
         if self.DEBUG:
             print("clock thread init")
         time_module.sleep(5)
         #last_run = 0
-        previous_scheduled_print_time = 0
+        previous_check = datetime.now()
         #previous_printer_battery_check_time = 0
         #self.printer_connection_counter = 0
         
         while self.running:
             #last_run = time_module.time()
             try:
-                if 'printer_interval' in self.persistent_data:
-                    current_datetime = datetime.now()
-                    timestamp = int(round(current_datetime.timestamp()))
-                    #print("Current hour ", current_datetime.hour)
-                    #print("Current minute ", current_datetime.minute)
-                    
-                    if timestamp - previous_scheduled_print_time > 120:
-                        previous_scheduled_print_time = timestamp
-                        
-                        if self.persistent_data['printer_interval'] == 'hourly':
-                            if current_datetime.minute == 0:
-                                if self.DEBUG:
-                                    print("HOURLY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-                        
-                        if self.persistent_data['printer_interval'] == '3hourly':
-                            if current_datetime.minute == 0 and current_datetime.hour % 3 == 0:
-                                if self.DEBUG:
-                                    print("3HOURLY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-                        
-                        if self.persistent_data['printer_interval'] == '6hourly':
-                            if current_datetime.minute == 0  and current_datetime.hour % 6 == 0:
-                                if self.DEBUG:
-                                    print("6HOURLY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-                            
-                        if self.persistent_data['printer_interval'] == '12hourly':
-                            if current_datetime.minute == 0  and current_datetime.hour % 12 == 0:
-                                if self.DEBUG:
-                                    print("12HOURLY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-                        
-                        elif self.persistent_data['printer_interval'] == 'daily':
-                            if current_datetime.hour == 0 and current_datetime.minute == 0:
-                                if self.DEBUG:
-                                    print("DAILY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-                        
-                        elif self.persistent_data['printer_interval'] == 'weekly':
-                            if datetime.today().weekday() == 0 and current_datetime.hour == 0 and current_datetime.minute == 0:
-                                if self.DEBUG:
-                                    print("WEEKLY IS NOW")
-                                print_result = self.print_now()
-                                #if print_result['state'] == 'error':
-                                #    self.print_now()
-                                #time_module.sleep(60)
-            
-            
-                        # If internal logs should be auto-deleted, it will be attempted once per hour.
-                        if self.persistent_data['internal_logs_auto_delete'] == True and self.DEBUG == False:
-                            if current_datetime.minute == 3:
-                                if self.DEBUG:
-                                    print("Attempting to auto-delete internal logs")
-                                
-                                delete_internal_logs_outcome = self.internal_logs("delete", "all")
-                                if isinstance(delete_internal_logs_outcome, str):
-                                    if self.DEBUG:
-                                        print("Error while trying to delete internal logs: " + str(delete_internal_logs_outcome))
-                                #time_module.sleep(60)
-                            
+                current_datetime = datetime.now()
+                last_check = previous_check
+                previous_check = current_datetime
+                
+                # If internal logs should be auto-deleted, it will be attempted once per hour, at three minutes past the hour.
+                if self.persistent_data['internal_logs_auto_delete'] == True and self.DEBUG == False:
+                    if moment_has_passed( current_datetime.replace(minute=3, second=0, microsecond=0), last_check, current_datetime):
+                        self.internal_logs("delete", "all")
             
             except Exception as ex:
                 print("error in clock thread: " + str(ex))
@@ -445,7 +371,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                 print("warning, Privacy Manager API received a GET request")
                 return APIResponse(status=404)
             
-            if request.path == '/ajax' or request.path == '/get_property_data' or request.path == '/point_change_value' or request.path == '/point_delete' or request.path == '/internal_logs' or request.path == '/init' or request.path == '/sculptor_init' or request.path == '/printer_init' or request.path == '/printer_scan' or request.path == '/printer_set' or request.path == '/print_now' or request.path == '/print_test' or request.path == '/forget_printer' or request.path == '/print_image':
+            if request.path == '/ajax' or request.path == '/get_property_data' or request.path == '/point_change_value' or request.path == '/point_delete' or request.path == '/prune' or request.path == '/internal_logs' or request.path == '/init' or request.path == '/sculptor_init' or request.path == '/printer_scan' or request.path == '/print_init' or request.path == '/print_state' or request.path == '/print_settings' or request.path == '/print_preview' or request.path == '/print_now' or request.path == '/print_period' or request.path == '/print_period_preview' or request.path == '/print_test_page' or request.path == '/print_test' or request.path == '/forget_printer' or request.path == '/print_image':
 
                 try:
                     if request.path == '/ajax':
@@ -463,10 +389,13 @@ class PrivacyManagerAPIHandler(APIHandler):
                                 print("in quick delete")
                             self.persistent_data['duration'] = int(request.body['duration'])
                             self.save_persistent_data()
-                            self.quick_delete_filter(self.persistent_data['duration'])
+                            if not self.quick_delete_filter(self.persistent_data['duration']):
+                                state = "error"
                             
-                            # set duration on thing too
-                            self.adapter.thing.properties["data_deletion_duration"].update(self.persistent_data['duration'])
+                            # set duration on thing too. The thing uses names, such as "1 hour".
+                            duration_name = self.duration_lookup_table.get(str(self.persistent_data['duration']))
+                            if duration_name != None:
+                                self.adapter.thing.properties["data_deletion_duration"].update(duration_name)
                             
                             return APIResponse(
                               status=200,
@@ -479,7 +408,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                     
                     
                     
-                    if request.path == '/init' or request.path == '/sculptor_init' or request.path == '/printer_init':
+                    if request.path == '/init' or request.path == '/sculptor_init':
                         #print("handling API request to /init or /sculptor_init")
                         # Get the list of properties that are being logged
                         try:
@@ -521,27 +450,19 @@ class PrivacyManagerAPIHandler(APIHandler):
                     
                     
                     
-                    #elif request.path == '/printer_init':
-                    #    return APIResponse(
-                    #      status=200,
-                    #      content_type='application/json',
-                    #      content=json.dumps({'state' : 'ok', 'scanning': self.doing_bluetooth_scan, 'printer_mac': self.persistent_data['printer_mac'],'printer_name':self.persistent_data['printer_name']}),
-                    #    )
-                    
-                            
-                            
                     elif request.path == '/printer_scan':
                         try:
+                            found = None # another scan is still busy
                             if self.doing_bluetooth_scan == False:
                                 if self.DEBUG:
                                     print("starting bluetooth HCI scan")
                                 self.doing_bluetooth_scan = True
-                                self.scan_bluetooth()
+                                found = self.scan_bluetooth()
                                 
                             return APIResponse(
                               status=200,
                               content_type='application/json',
-                              content=json.dumps({'state' : 'ok', 'scanning': self.doing_bluetooth_scan, 'persistent': self.persistent_data}),
+                              content=json.dumps({'state' : 'ok', 'found': found, 'scanning': self.doing_bluetooth_scan, 'persistent': self.persistent_data}),
                             )
                         except Exception as ex:
                             print("Error handling /printer_scan: " + str(ex))
@@ -554,74 +475,52 @@ class PrivacyManagerAPIHandler(APIHandler):
                             
                     
                     
-                    elif request.path == '/printer_set':
-                        
+                    elif request.path in ('/print_init', '/print_state', '/print_settings', '/print_preview', '/print_now', '/print_period', '/print_period_preview', '/print_test_page'):
                         try:
+                            result = {'state': 'ok'}
                             
-                            if self.DEBUG:
-                                print(str(request.body))
+                            if request.path == '/print_init':
+                                result['logs'] = self.log_printer.get_logs()
+                                result['printers'] = get_cups_printers()
+                                result['auto_sections'] = AUTO_SECTIONS
+                                result['rows_per_page'] = ROWS_PER_PAGE
+                                result['intervals'] = INTERVALS
+                                result['scanning'] = self.doing_bluetooth_scan
+                                result['persistent'] = self.persistent_data
+                                result['printer_connected'] = self.printer_connected
                             
-                            if 'printer_log' in request.body and 'printer_log_name' in request.body and 'printer_interval' in request.body and 'printer_rotation' in request.body:
-                                print("new persistance data received")
-                                
-                                if self.persistent_data['printer_log_name'] != str(request.body['printer_log_name']):
-                                    if self.DEBUG:
-                                        print("The log name will be printed next time")
-                                    self.should_print_log_name = True
-                                
-                                self.persistent_data['printer_log'] = str(request.body['printer_log']) 
-                                self.persistent_data['printer_log_name'] = str(request.body['printer_log_name'])
-                                self.persistent_data['printer_interval'] = str(request.body['printer_interval'])
-                                self.persistent_data['printer_rotation'] = int(request.body['printer_rotation'])
+                            elif request.path == '/print_settings':
+                                if not self.log_printer.save_settings(str(request.body['printer']), dict(request.body['logs']), quiet=request.body.get('quiet')):
+                                    result = {'state': 'error', 'message': 'The settings could not be saved'}
                             
+                            elif request.path == '/print_preview':
+                                result.update(self.log_printer.preview(str(request.body['printer']), dict(request.body['logs'])))
                             
-                                self.save_persistent_data()
-                                return APIResponse(
-                                  status=200,
-                                  content_type='application/json',
-                                  content=json.dumps({'state' : 'ok', 'scanning': self.doing_bluetooth_scan, 'persistent': self.persistent_data}),
-                                )
-                            else:
-                                print("new persistance data received, but missing parameters")
-                                return APIResponse(
-                                  status=500,
-                                  content_type='application/json',
-                                  content=json.dumps({'state': 'error', 'message':'Missing parameters, very strange'}),
-                                )
+                            elif request.path == '/print_period_preview':
+                                result.update(self.log_printer.preview_period(dict(request.body)))
                             
-                        except Exception as ex:
-                            print("Error in /printer_set: " + str(ex))
-                            return APIResponse(
-                              status=500,
-                              content_type='application/json',
-                              content=json.dumps({'state': 'error', 'message':'Error while setting which log to print: ' + str(ex)}),
-                            )
-                    
-                    
-                    elif request.path == '/print_now':
-                        
-                        try:
-                            if self.DEBUG:
-                                print("REQUEST TO PRINT NOW")
-                            print_result = self.print_now()
+                            elif request.path == '/print_period':
+                                problem = self.log_printer.request_print('period', self.log_printer.check_period(dict(request.body)))
+                                if problem:
+                                    result = {'state': 'error', 'message': problem}
                             
+                            elif request.path == '/print_now' or request.path == '/print_test_page':
+                                problem = self.log_printer.request_print('now' if request.path == '/print_now' else 'test')
+                                if problem:
+                                    result = {'state': 'error', 'message': problem}
+                            
+                            result['print'] = self.log_printer.get_state()
                             return APIResponse(
                               status=200,
                               content_type='application/json',
-                              content=json.dumps({'state' : 'ok', 
-                                                  'print_result': print_result, 
-                                                  'scanning': self.doing_bluetooth_scan, 
-                                                  'printer_mac': self.persistent_data['printer_mac'], 
-                                                  'printer_name':self.persistent_data['printer_name'], 
-                                                  'persistent': self.persistent_data
-                                              }),
+                              content=json.dumps(result),
                             )
                         except Exception as ex:
-                            print("Error in /print_now: " + str(ex))
+                            print("Error in " + str(request.path) + ": " + str(ex))
                             return APIResponse(
-                              status=500,
+                              status=200,
                               content_type='application/json',
-                              content=json.dumps({'state': 'error', 'message':'Error while setting which log to print: ' + str(ex)}),
+                              content=json.dumps({'state': 'error', 'message': str(ex)}),
                             )
                     
                     
@@ -656,7 +555,10 @@ class PrivacyManagerAPIHandler(APIHandler):
                             
                             self.persistent_data['printer_mac'] = ""
                             self.persistent_data['printer_name'] = ""
+                            if self.persistent_data['printer'] == 'peripage':
+                                self.persistent_data['printer'] = ""
                             self.save_persistent_data()
+                            self.release_printer()
                             
                             return APIResponse(
                               status=200,
@@ -720,7 +622,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                                 target_data_type = self.data_types_lookup_table[int(request.body['property_id'])]
                                 if self.DEBUG:
                                     print("target data type from internal lookup table: " + str(target_data_type))
-                                data = self.get_property_data( str(request.body['property_id']), str(target_data_type) )
+                                data = self.get_property_data( str(request.body['property_id']), str(target_data_type), request.body.get('start'), request.body.get('end') )
                                 if isinstance(data, str):
                                     state = 'error'
                                 else:
@@ -737,7 +639,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                                   status=200,
                                   content_type='application/json',
                                   content=json.dumps({'state' : 'ok', 
-                                                      'data' : []}),
+                                                      'data' : {'total':0, 'points':[]}}),
                                 )
                             
                                     
@@ -754,6 +656,8 @@ class PrivacyManagerAPIHandler(APIHandler):
                             
                     elif request.path == '/point_change_value':
                         try:
+                            if self.log_pruner.busy == 'prune':
+                                raise Exception("pruning is busy")
                             data = []
                             target_data_type = self.data_types_lookup_table[int(request.body['property_id'])]
                             if self.DEBUG:
@@ -786,6 +690,8 @@ class PrivacyManagerAPIHandler(APIHandler):
                         if self.DEBUG:
                             print("POINT DELETE CALLED. request.body: ", request.body)
                         try:
+                            if self.log_pruner.busy == 'prune':
+                                raise Exception("pruning is busy")
                             data = []
                             
                             action = request.body['action']
@@ -823,6 +729,21 @@ class PrivacyManagerAPIHandler(APIHandler):
                             )
                             
                             
+                        
+                        
+                    # Pruning happens in the background. The page keeps asking for the state until it's done.
+                    elif request.path == '/prune':
+                        problem = ''
+                        action = str(request.body.get('action', 'state'))
+                        if action == 'check':
+                            problem = self.log_pruner.start('check')
+                        elif action == 'prune':
+                            problem = self.log_pruner.start('prune', [int(log_id) for log_id in request.body['log_ids']])
+                        return APIResponse(
+                          status=200,
+                          content_type='application/json',
+                          content=json.dumps({'state': 'error' if problem else 'ok', 'message': problem, 'prune': self.log_pruner.get_state()}),
+                        )
                         
                         
                     elif request.path == '/internal_logs':
@@ -921,48 +842,18 @@ class PrivacyManagerAPIHandler(APIHandler):
         try:
             result = []
             cursor = db.cursor()
+            
+            # Find out which kind of data each log has. This only goes through each table once, since there can be millions of points.
+            data_types = {}
+            for table in ('metricsBoolean', 'metricsNumber'): # if a log has both, then it's treated as a number
+                for row in cursor.execute("SELECT DISTINCT id FROM " + table):
+                    data_types[row[0]] = table
+            
             cursor.execute("SELECT id,descr,maxAge FROM metricIds")
-            all_rows = cursor.fetchall()
-            #if self.DEBUG:
-            #print(str(all_rows))
-            for row in all_rows:
-                
-                # Get human readable title, if it's available.
-                current_title = str(row[0])
-                data_type = "none"
-                #print("current_title (log id) = " + str(current_title))
-                try:
-                    cursor.execute("SELECT value FROM metricsNumber WHERE id=?", (row[0],))
-                    data_check = cursor.fetchall()
-                    #print("metricsNumber data_check = " + str(data_check))
-                    
-                    if len(data_check) > 0:
-                        data_type = "metricsNumber"
-                        #print("row[0] = " + str(row[0]))
-                        self.data_types_lookup_table[row[0]] = 'metricsNumber'
-                        #if self.DEBUG:
-                        #    print("Data type for this log is Number")
-                            
-                    else:
-                        try:
-                            cursor.execute("SELECT value FROM metricsBoolean WHERE id=?", (row[0],))
-                            data_check = cursor.fetchall()
-                            if len(data_check) > 0:
-                                data_type = "metricsBoolean"
-                                self.data_types_lookup_table[row[0]] = 'metricsBoolean'
-                                if self.DEBUG:
-                                    print("Data type for this log is Boolean")
-                            else:
-                                if self.DEBUG:
-                                    print("Likely spotted an empty log")
-                                # TODO here support for "other" can be added later, if necessary
-                        except Exception as ex:
-                            print("Error querying if boolean data exists for this item: " + str(ex))
-
-                except Exception as ex:
-                    print("Error getting test data to determine data type: " + str(ex))
-                    
-                #print("data_type = " + str(data_type))
+            for row in cursor.fetchall():
+                data_type = data_types.get(row[0], "none") # an empty log has no data type. TODO: support for "other" can be added later, if necessary
+                if data_type != "none":
+                    self.data_types_lookup_table[row[0]] = data_type
                 result.append( {'id':row[0],'name':row[1], 'data_type':data_type} )
                 
             db.close()
@@ -982,53 +873,58 @@ class PrivacyManagerAPIHandler(APIHandler):
 
 
 
-    # GET ALL DATA FOR A SINGLE LOG
-    def get_property_data(self, property_id, data_type):
+    # GET DATA FOR A SINGLE LOG
+    # A log can have over a million points, which is more than a browser can draw. If there are too many, then the time is divided into small steps,
+    # and only the lowest and highest point of each step is returned. These are real points, so they can be changed and deleted.
+    def get_property_data(self, property_id, data_type, start=None, end=None):
         if self.DEBUG:
             print("Getting data for single log: " + str(property_id) + ", of type: " + str(data_type))
-        result = []
-        
-        if property_id == None or data_type == None:
-            if self.DEBUG:
-                print("No thing ID or data type provided")
-            return result
         
         if not data_type in ("metricsBoolean", "metricsNumber", "metricsOther"):
-            if self.DEBUG:
-                print("data_type not of allowed type")
-            return result
+            return "data_type not of allowed type"
         
+        db = None
         try:
             db = sqlite3.connect(self.log_db_path)
-        except Exception as e:
-            if self.DEBUG:
-                print("Error opening log database: " + str(e))
-            return "Error opening log database: " + str(e)
+            where = " FROM " + data_type + " WHERE id=? AND value IS NOT NULL"
+            parameters = [int(property_id)]
+            if start is not None and end is not None:
+                where += " AND date>=? AND date<=?"
+                parameters += [int(start), int(end)]
             
-        if self.DEBUG:
-            print("sqlite3 db connected")
-        try:
-            cursor = db.cursor()
-            cursor.execute("SELECT date, value FROM " + data_type + " WHERE id=?",(property_id,))
-            all_rows = cursor.fetchall()
+            total, first, last, low, high = db.execute("SELECT count(*), min(date), max(date), min(value), max(value)" + where, parameters).fetchone()
+            result = {'total':total, 'first':first, 'last':last, 'low':low, 'high':high}
             
-            for row in all_rows:
-                #print('date: {0}, value: {1}'.format(row[0],row[1]))
-                result.append( {'date':row[0],'value':row[1]} )
+            if total <= MAX_SCULPTOR_POINTS:
+                rows = db.execute("SELECT date, value" + where + " ORDER BY date", parameters).fetchall()
+            else:
+                step = max(1, (last - first + 1) / SCULPTOR_STEPS)
+                lowest = [None] * SCULPTOR_STEPS
+                highest = [None] * SCULPTOR_STEPS
+                edges = {} # the first and last point are always shown
+                for row in db.execute("SELECT date, value" + where, parameters):
+                    date, value = row
+                    position = min(int((date - first) / step), SCULPTOR_STEPS - 1) # a new point could have been added just now
+                    current = lowest[position]
+                    if current is None:
+                        lowest[position] = highest[position] = row
+                    elif value < current[1]:
+                        lowest[position] = row
+                    elif value > highest[position][1]:
+                        highest[position] = row
+                    if date == first or date == last:
+                        edges[date] = row
+                rows = sorted(set(row for row in lowest + highest + list(edges.values()) if row is not None))
             
-            db.close()
+            result['points'] = [{'date':row[0], 'value':row[1]} for row in rows]
             return result
     
         except Exception as e:
-            if self.DEBUG:
-                print("Get property data: error reading data: " + str(e))
-            try:
-                db.close()
-            except:
-                pass
+            print("Get property data: error reading data: " + str(e))
             return "get_property_data: error reading data: " + str(e)
-        
-        return result
+        finally:
+            if db is not None:
+                db.close()
         
         
         
@@ -1050,10 +946,7 @@ class PrivacyManagerAPIHandler(APIHandler):
             return "error"
         
         if data_type == "metricsBoolean":
-            if float(new_value) >= 1:
-                new_value = 1
-            else:
-                new_value = 0
+            new_value = to_boolean_value(new_value)
         elif data_type == "metricsNumber":
             try:
                 new_value = int(new_value)
@@ -1115,15 +1008,6 @@ class PrivacyManagerAPIHandler(APIHandler):
                 cursor = db.cursor()
                 result = []
 
-            # If all went well, get all the data points.
-            cursor.execute("SELECT date, value FROM " + data_type + " WHERE id=?", (property_id,))
-            all_rows = cursor.fetchall()
-            #if self.DEBUG:
-    
-            for row in all_rows:
-                #print('date: {0}, value: {1}'.format(row[0],row[1]))
-                result.append( {'date':row[0],'value':row[1]} )
-                
             db.close()
             return result
     
@@ -1163,10 +1047,7 @@ class PrivacyManagerAPIHandler(APIHandler):
             #value = float(value)
             
             if data_type == "metricsBoolean":
-                if float(value) >= 1:
-                    value = 1
-                else:
-                    value = 0
+                value = to_boolean_value(value)
             elif data_type == "metricsNumber":
                 try:
                     value = float(value)
@@ -1242,6 +1123,14 @@ class PrivacyManagerAPIHandler(APIHandler):
             # All the other ones are based on a time window, and can be handled with one command because the JS pre-calculates the time range.
             # For a single point the start and end time are simply the same.
             else:
+                # Dates must be real timestamps. SQLite considers every date to be smaller than an empty string, so a missing end date would delete the entire log.
+                try:
+                    start_date = int(start_date)
+                    end_date = int(end_date)
+                except (TypeError, ValueError):
+                    db.close()
+                    return "invalid start or end date"
+                
                 cursor.execute("DELETE FROM " + data_type + " WHERE id=? AND date>=? AND date<=?", (property_id,start_date,end_date,))
             
             if self.DEBUG:
@@ -1255,17 +1144,6 @@ class PrivacyManagerAPIHandler(APIHandler):
                 
                 db.commit()
                 result = []
-                #cursor.close()
-                #cursor = db.cursor()
-                #Get all the data points.
-                cursor.execute("SELECT date, value FROM " + data_type + " WHERE id=?", (property_id,))
-                all_rows = cursor.fetchall()
-            
-                for row in all_rows:
-                    #if self.DEBUG:
-                    #    print('date: {0}, value: {1}'.format(row[0],row[1]))
-                    result.append( {'date':row[0],'value':row[1]} )
-                
             else:
                 if self.DEBUG:
                     print("Error, point(s) not found in the database?")
@@ -1371,6 +1249,9 @@ class PrivacyManagerAPIHandler(APIHandler):
                     if self.DEBUG:
                         print("printer mac: " + str(mac_address))
                     
+                    if mac_address != self.persistent_data['printer_mac']:
+                        self.release_printer()
+                    
                     self.persistent_data['printer_mac'] = mac_address
                     self.persistent_data['printer_name'] = 'PeriPage printer'
                     try:
@@ -1383,6 +1264,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                         print("Error extracting printer name: " + str(ex))
                     
                     self.save_persistent_data()
+                    self.create_printer()
                             
         except Exception as e:
             if self.DEBUG:
@@ -1419,465 +1301,47 @@ class PrivacyManagerAPIHandler(APIHandler):
         
         
         
-    def print_now(self):
-        
-        try:
-            
-            if 'printer_log' in self.persistent_data and 'printer_log_name' in self.persistent_data and 'printer_interval' in self.persistent_data and 'printer_rotation' in self.persistent_data and self.persistent_data['printer_mac'] != '': # and 'printer_interval' in self.persistent_data:
-                
-                if self.persistent_data['printer_interval'] == 'none':
-                    #print("interval is none! Should not print")
-                    return {'state':'error','message':'interval is disabled'}
-                
-                self.get_logs_list()
-                
-                print_time = int(time_module.time()) # used to remember up until what moment data should be deleted later on
-                if self.DEBUG:
-                    print("print time: " + str(print_time))
-                    print("log ID: " + str(self.persistent_data['printer_log']) + " = " + str(self.persistent_data['printer_log_name']))
-                    #print("lookup table: " + str(self.data_types_lookup_table))
-                
-                try:
-                    log_data_type = self.data_types_lookup_table[ int(self.persistent_data['printer_log']) ]
-                except Exception as ex:
-                    #print("could not lookup log data type. Maybe no data?")
-                    return {'state':'error','message':'No data to print'}
-                
-                if self.DEBUG:
-                    print("Log data type: " + str(log_data_type))
-                
-                
-                log_data = self.get_property_data(self.persistent_data['printer_log'], log_data_type)
-                if self.DEBUG:
-                    print(str(log_data))
-                    print("log_data type: " + str(type(log_data)))
-                    
-                if isinstance(log_data, list): #dict
-                    log_data_length = len(log_data)
-                    if self.DEBUG:
-                        print("initial log length: " + str(log_data_length))
-                    
-                    if log_data_length > 1:
-                        
-                        
-                        # Prune to log data if it's too much to create a davaviz from.
-                        pruned_log_data = []
-                        counter = 0
-                        if log_data_length > 600:
-                            skip_factor = round( len(log_data) / 600 )
-                        
-                            
-                            for log_item in log_data:
-                                
-                                if counter == 0:
-                                    #print("pruning: adding at counter 0")
-                                    pruned_log_data.append({'date':log_item['date'], 'value':log_item['value']})
-                                elif counter == len(log_data) - 1:
-                                    #print("pruning: adding at counter end")
-                                    pruned_log_data.append({'date':log_item['date'], 'value':log_item['value']})
-                                else:
-                                    if counter % skip_factor == 0:
-                                        #print("pruning adding at interval: " + str(counter))
-                                        pruned_log_data.append({'date':log_item['date'], 'value':log_item['value']})
-                            
-                                counter += 1
-                                
-                                    
-                            
-                            log_data = pruned_log_data
-                            log_data_length = len(log_data)
-                            if self.DEBUG:
-                                print("pruned log length: " + str(log_data_length))
-                        
-                        
-                        self.date_string_to_print = "" # a single line of text printed above the image, or as part of the image
-                        
-                        counter = 0
-                        values = []
-                        time_values = []
-                        date_objects_array = []
-                        time_objects_array = []
-                        
-                        skippy = round( len(log_data) / 6 )
-                        
-                        date_objects_pruned = []
-                        time_objects_pruned = []
-                        #print("log length: " + str(len(log_data)))
-                        
-                        for log_item in log_data:
-                            #print(str(counter))
-                            
-                            #print(str(log_item))
-                            d = round(log_item['date']/1000)
-                            v = log_item['value']
-                            #print(str(date) + " -> " + str(value))
-                            #values.append(value)
-                            
-                            
-                            date_object = datetime.fromtimestamp(d)
-                            date_objects_array.append( date_object )
-                            time_object = time(date_object.hour ,date_object.minute)
-                            time_objects_array.append( time_object )
-                            #if counter == 0:
-                            #    start = date
-                            #if counter == 20:
-                            #    print("breaking out of values loop")
-                            #    break
-                        
-                            if counter == 0:
-                                #print("adding at counter 0")
-                                date_objects_pruned.append(date_object)
-                                time_objects_pruned.append(time_object)
-                            elif counter == len(log_data) - 1:
-                                #print("adding at counter end")
-                                date_objects_pruned.append(date_object)
-                                time_objects_pruned.append(time_object)
-                            else:
-                                if counter % skippy == 0:
-                                    #print("adding time_object at counter: " + str(counter))
-                                    date_objects_pruned.append(date_object)
-                                    time_objects_pruned.append(time_object)
-                        
-                        
-                            values.append( (date_object,v) )
-                            time_values.append( (time_object,v) )
-                            
-                            counter += 1
-                            
-                            
-                        #x_label_rotation = 45
-                        
-                        # How wide should the image be to accomodate all the data points?
-                        dataviz_width = 304
-                        if len(values) > 152:
-                            dataviz_width = len(values) * 2
-                            
-                        if self.DEBUG:
-                            print("dataviz width: " + str(dataviz_width))
-
-                        
-                        print_rotation = self.persistent_data['printer_rotation']
-                        
-                        if print_rotation == 'auto':
-                            if dataviz_width > 1000:
-                                if self.DEBUG:
-                                    print("forcing rotation for log because it has so much data in it")
-                                print_rotation = 270
-                            else:
-                                print_rotation = 0
-                                
-                        else:
-                            print_rotation = int(self.persistent_data['printer_rotation'])
-                        
-                        
-                        
-
-                        dataviz_height = 304
-                        if print_rotation == 0 or print_rotation == 180:
-                            dataviz_height = 200
-
-                            
-                        #dataviz_width = dataviz_width * 2
-                        #dataviz_height = dataviz_height * 2
-
-
-                        # add the data to the log
-                        dateline = pygal.DateLine()
-                        dateline.add('',values)
-                        
-                            
-                        custom_style = Style(
-                          background='#fff',
-                          #title_font_size='3',
-                          #label_font_size='20',
-                          major_label_font_size='24',
-                          value_label_font_size='24')
-                          
-                        dateline.style = custom_style
-                            
-                        dateline.show_legend = False
-                        dateline.human_readable = True
-                        #dateline.x_label_rotation = 10
-                        #dateline.interpolate = 'hermite'
-                        
-                        dateline.width = dataviz_width
-                        dateline.height = dataviz_height
-                        dateline.show_x_labels = False
-                        if self.DEBUG:
-                            print("dateLine init done")
-                        
-                        if self.should_print_log_name:
-                            dateline.title = self.persistent_data['printer_log_name']
-                        
-                        #pygal_config = pygal.Config()
-                        #pygal_config.show_legend = False
-                        #pygal_config.human_readable = True
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        # Creating date/time labels
-                        try:
-                            #print("log_data[0] = " + str(log_data[0]))
-                            log_start_timestamp = round( log_data[0]['date']/ 1000) #round( values[0][0] / 1000)
-                            log_end_timestamp = round( log_data[len(log_data)-1]['date']/ 1000) #round( values[len(values)-1][0] / 1000)
-                            #print("X")
-                            #print("first log date: " + str(log_start_timestamp))
-                            #print("last log date: " + str(log_end_timestamp))
-                            #print("X")
-                            millisecs = [x['date'] for x in log_data]
-                            vals = [x['value'] for x in log_data]
-                            
-                            minimum_value = min( vals )
-                            maximum_value = max( vals )
-                            #print("maximum value: " + str(maximum_value))
-                            
-                            #delta_minutes = round((millisecs[len(millisecs)-1] - millisecs[0]) / 60000)
-                            delta_minutes = round((log_end_timestamp - log_start_timestamp) / 60)
-                            if self.DEBUG:
-                                print("delta minutes: " + str(delta_minutes))
-                            
-                            
-                            
-                            """
-                                
-                            # HOURLY LABELS
-                            if self.persistent_data['printer_interval'] == 'hourly' and delta_minutes < 60 and int(time_module.strftime("%m")) == 0: #and delta_minutes > 55
-                                print("HOUR: " + str( time_module.strftime("%H") ))
-                                
-                                current_hour = int(time_module.strftime("%H"))
-                                previous_hour = int(current_hour - 1)
-                                if current_hour == 0:
-                                    previous_hour = 23
-                                
-                                print(str(current_hour))
-                                print(str(previous_hour))
-                                #dateline.x_labels = [str(previous_hour), ':15', ':30',':45', str(current_hour)] #map(str, range(2002, 2013))
-                                
-                                #dateline.x_labels = [datetime.fromtimestamp(log_start_timestamp), datetime.fromtimestamp(log_end_timestamp)] #map(str, range(2002, 2013))
-                                
-                                self.date_string_to_print = current_hour + "h  -  " + current_hour + "h"
-                                dateline.x_title = self.date_string_to_print
-                                
-                                
-                                right_now = datetime.now()
-                                hour_ago  = right_now - timedelta(hours = 1)
-                                
-                                dateline.x_labels = [hour_ago, right_now]
-                                dateline.x_value_formatter=lambda dt: dt.strftime('%M:%S')
-                                
-                                #dateline.x_labels_major = [str(previous_hour), str(current_hour)]
-                                #dateline.x_label_rotation = 0
-                                
-                                
-                                
-                                
-                                
-                            
-                            # DAILY LABELS
-                            elif self.persistent_data['printer_interval'] == 'daily' and delta_minutes < 1450: #and delta_minutes > 1350 
-                                
-                                #dateline.x_labels = map(str, range(0, 24))
-                                #dateline.x_label_rotation = 0
-                                try:
-                                    today = date.today()
-                                    yesterday = today - timedelta(days = 1)
-                                    self.date_string_to_print = yesterday.strftime("%d %B, %Y") #.strftime("%Y%m%d")
-                                except Exception as ex:
-                                    print("error creating daily date string")
-                            
-                            
-                            # WEEKLY LABELS
-                            elif self.persistent_data['printer_interval'] == 'weekly' and delta_minutes > 10000 and delta_minutes < 10180:
-                                dateline.x_labels = ['m ','t ','w ','t ','f ','s ','s ']
-                                #dateline.x_label_rotation = 0
-                                try:
-                                    today = date.today()
-                                    week_ago = today - timedelta(days = 7)
-                                    self.date_string_to_print = week_ago.strftime("%d %B, %Y") + "  ->  " + yesterday.strftime("%d %B, %Y") #.strftime("%Y%m%d")
-                                except Exception as ex:
-                                    print("error creating weekly date string")
-                            
-                            
-                            """
-                                
-                            #else:
-                            #elif delta_minutes < 1441:
-                            #print("Data is for less than a day, but not a complete hour")
-                            
-                            log_start_date = datetime.fromtimestamp(log_start_timestamp)
-                            #log_start_date2 = log_start_date.replace(tzinfo=timezone.utc)
-                            log_end_date = datetime.fromtimestamp(log_end_timestamp)
-                            #log_end_date2 = log_end_date.replace(tzinfo=timezone.utc)
-                            
-                            #print("log_start hour and minute: " + str( log_start_date.strftime("%H:%M") ))
-                            #print("log_start hour and minute2: " + str( log_start_date2.strftime("%H:%M") ))
-                            #print("log_end hour and minute: " + str( log_end_date.strftime("%H:%M") ))
-                            #print("log_end hour and minute2: " + str( log_end_date2.strftime("%H:%M") ))
-                            #dateline.x_labels = [log_start_date.strftime("%H:%M"),log_end_date.strftime("%H:%M")]
-                            
-                            dateline.x_label_rotation = 30
-                            
-                            dateline.truncate_label = -1
-                            dateline.x_labels = date_objects_array
-                            dateline.x_labels_major = [log_start_date,log_end_date] # date_objects_pruned #map(lambda d: d.strftime('%H:%M'), date_objects_pruned)
-                            
-                            dateline.show_minor_x_labels = False # in the end decided to mostly just print the date and time above the image, it's simpler and takes less space.
-                            
-                            if delta_minutes < 1441:
-                                self.date_string_to_print = log_start_date.strftime("%d %B, %Y -   %H:%M") + "  to  " + log_end_date.strftime("%H:%M") + ""
-                                #dateline.x_title = self.date_string_to_print
-                                #self.date_string_to_print = ""
-                            else:
-                                self.date_string_to_print = log_start_date.strftime("%H:%M  %d %B, %Y") + "  to  " + log_end_date.strftime("%H:%M  %d %B, %Y ") + ""
-                                                   
-                                
-                                
-                            
-                                
-                                
-                                #experi = [log_start_date.strftime('%H:%M')]
-                                #for x in range( len(values) - 2 ):
-                                #    experi.append(None)
-                                #experi.append(log_end_date.strftime('%H:%M'))
-                                #print("created experi")
-                                #dateline.x_labels = map(lambda d: d.strftime('%H:%M'), date_objects_array)
-                                #dateline.x_labels = map(lambda d: d.strftime('%H:%M'), experi)
-                                #dateline.x_labels = map(str, time_objects_array)
-                                #dateline.x_value_formatter = lambda dt: dt.strftime('%M:%S')
-                                #dateline.x_labels = map(str, time_objects_pruned)
-                                #dateline.x_labels = map(str, date_objects_pruned)
-                                #dateline.x_value_formatter = lambda dt: dt.strftime('%M:%S')
-                                #dateline.x_label_formatter = lambda dt: dt.strftime('%M:%S')
-                                
-                                #dateline.x_labels = map(lambda d: d.strftime('%H:%M'), date_objects_pruned)
-                                
-                                #dateline.x_labels = map(str, [datetime.fromtimestamp(log_start_timestamp), datetime.fromtimestamp(log_end_timestamp)])
-                                #dateline.x_labels = [datetime.fromtimestamp(log_start_timestamp), datetime.fromtimestamp(log_end_timestamp)]
-                                
-                                
-                                
-                                #print("x labels added")
-                                
-                                #dateline.add('Here is axvspan', [(log_start_date, minimum_value), (log_end_date, maximum_value)])
-                                
-                                
-                                
-                                #dateline.x_value_formatter=lambda dt: dt.strftime('%d, %b %Y at %I:%M:%S %p')
-                                
-                                #print("formatter added")
-                                #dateline.show_minor_x_labels = False
-                                #dateline.x_labels_major_every = len(date_objects_array) - 1
-                                #dateline.x_labels_major = [str(log_start_date.strftime("%H:%M")), str(log_end_date.strftime("%H:%M"))]
-                                #dateline.x_labels_major = [log_start_date, log_end_date]
-                            
-                            #else:
-                                # by default the dates will be shown
-                            #    print("default dates will be shown")
-                            #    pass
-                            
-                        except Exception as ex:
-                            print("error creating time labels: " + str(ex))
-                        
-                        
-
-                        
-                        
-
-                        
-
-                        
-
-                        dateline.margin_top = 0
-                        dateline.margin_right = 0
-                        dateline.margin_bottom = 0
-                        dateline.show_x_guides = True
-                        dateline.render_to_png(self.chart_png_file_path)
-                        
-                        #time.sleep(.1)
-                        
-                        if os.path.exists(self.chart_png_file_path) is False:
-                            if self.DEBUG:
-                                print("Error: chart image file was not generated")
-                            return {'state':'error','message':'The image to be printed could not be generated'}
-                        
-                        
-                        else:
-                            if self.DEBUG:
-                                print("DateLine dataviz generated.")
-                                
-                            printed = self.print_image_file(self.chart_png_file_path, print_rotation)
-                            
-                            if printed:
-                                if self.DEBUG:
-                                    print("Graph was printed. Deleting data points.")
-                                if self.do_not_delete_after_printing == False:
-                                    if self.DEBUG:
-                                        print("about to delete data, since print was successful (if the paper hasn't run out...)")
-                                    self.point_delete(self.persistent_data['printer_log'],log_data_type,0, print_time * 1000 ) # deletes all data in the log
-                                 # and self.DEBUG == False:
-                                
-                                return {'state':'ok','message':'Log was printed'}                                   
-                                
-                            else:
-                                if self.DEBUG:
-                                    print("Graph was NOT printed")
-                                return {'state':'error','message':'Could not connect to printer'}
-                                
-                        
-                    elif log_data_length == 1:
-                        print("only one data point in this period")
-                        
-                        return {'state':'ok','message':'Log only had one datapoint.'}
-                        
-                    elif log_data_length == 0:
-                        if self.DEBUG:
-                            print("no data points to print")
-                        
-                        return {'state':'ok','message':'Log did not contain any data points'}
-                
-                else:
-                    if self.DEBUG:
-                        print("Error: log data could not be loaded")
-                    return {'state':'error','message':'Log data could not be loaded.'}
-            else:
-                if self.DEBUG:
-                    print("missing parameters")
-                return {'state':'error','message':'Missing parameters, could not print. Check and save your settings.'}
-            
-            
-            
-        except Exception as e:
+    def create_printer(self):
+        """ Creates the printer object. The clock thread will then connect to it. """
+        if self.printer == None and self.persistent_data['printer_mac'] != '':
             if self.DEBUG:
-                print("ERROR in print_now: " + str(e))
-            return {'state':'error','message':'General error in print_now: ' + str(e)}
+                print("creating printer object with mac: " + str(self.persistent_data['printer_mac']))
+            os.makedirs(self.external_picture_drop_dir, exist_ok=True)
+            self.printer_disconnected_counter = self.printer_disconnected_retry_delay # let the clock connect right away
+            self.printer = ppa6.Printer(self.persistent_data['printer_mac'], ppa6.PrinterType.A6p)
+            #self.printer.setTimeout(8) # seconds for bluetooth connection timeout
 
+
+    def release_printer(self):
+        """ Disconnects from the current printer and forgets about it, so that another one can be used """
+        old_printer = self.printer
+        self.printer = None
+        self.printer_connected = False
+        self.power_timeout_set = False
+        self.last_printer_check_time = 0
+        self.printer_disconnected_retry_delay = 30
+        try:
+            if old_printer != None:
+                old_printer.disconnect()
+            if self.adapter != None and 'printer_connected' in self.adapter.thing.properties:
+                self.adapter.thing.properties['printer_connected'].update(False)
+        except Exception as ex:
+            print("Error while disconnecting from printer: " + str(ex))
 
 
     def connect_to_printer(self):
         if self.DEBUG:
             print("in connect_to_printer")
             
-        self.busy_connecting_to_printer = True
         if time_module.time() - self.last_printer_check_time < 5:
             if self.DEBUG:
                 print("connected check was already recently performed, skipping doing it again.")
             return self.printer_connected
             
+        self.busy_connecting_to_printer = True
         try:
-            if self.printer == None and self.persistent_data['printer_mac'] != '':
-                if self.DEBUG:
-                    print("creating printer object with mac: " + str(self.persistent_data['printer_mac']))
-                self.printer = ppa6.Printer(self.persistent_data['printer_mac'], ppa6.PrinterType.A6p)
-                
-                #self.printer.setTimeout(8) # seconds for bluetooth connection timeout
-                
+            self.create_printer()
+            
             if self.printer != None:
                 if self.DEBUG:
                     print("printer object exists")
@@ -1958,6 +1422,14 @@ class PrivacyManagerAPIHandler(APIHandler):
 
 
     def print_image_file(self,filename, print_rotation=0):
+        # Prints a picture from the drop-off location. Logs are printed by log_printer.py
+        with self.printer_lock:
+            return self.send_image_file(filename, print_rotation)
+
+
+    def send_image_file(self,filename, print_rotation=0):
+        # Returns True only if the image was sent to the printer without errors.
+        printed = False
         try:
             if self.printer.isConnected() == False:
                 if self.DEBUG:
@@ -1985,7 +1457,6 @@ class PrivacyManagerAPIHandler(APIHandler):
                         img = Image.open(filename).convert('RGBA') #self.chart_png_file_path
                 
                         if self.DEBUG:
-                            print("rotation preference was: " + str(self.persistent_data['printer_rotation']))
                             print("actual print rotation: " + str(print_rotation))
                 
                         if print_rotation != 0:
@@ -2000,21 +1471,17 @@ class PrivacyManagerAPIHandler(APIHandler):
 
                     # check if image exists.
             
-                    if self.date_string_to_print != "":
-                        self.printer.writeASCII(self.date_string_to_print + '\n')
-                        self.date_string_to_print = ""
-                
                     if self.DEBUG:
                         print("Printing log image now")
-                    self.printer.printImage(img2, resample=Image.ANTIALIAS)
+                    self.printer.printImage(img2, resample=Image.LANCZOS) # ANTIALIAS was removed in Pillow 10
             
                     if self.DEBUG:
                         print("printing break")
                     self.printer.printBreak(100)
+                    printed = True
                     
                 except Exception as ex:
-                    if self.DEBUG:
-                        print("Error rotating and printing: " + str(ex))
+                    print("Error rotating and printing: " + str(ex))
             
                 try:
                     os.remove(filename)
@@ -2025,7 +1492,7 @@ class PrivacyManagerAPIHandler(APIHandler):
                     if self.DEBUG:
                         print("Warning, could not delete generated image:" + str(ex))
             
-                return True
+                return printed
             
             else:
                 if self.DEBUG:
@@ -2043,18 +1510,12 @@ class PrivacyManagerAPIHandler(APIHandler):
             print("Saving to persistence data store at path: " + str(self.persistence_file_path))
             
         try:
-            if not os.path.isfile(self.persistence_file_path):
-                open(self.persistence_file_path, 'a').close()
-                if self.DEBUG:
-                    print("Created an empty persistence file")
-            else:
-                if self.DEBUG:
-                    print("Persistence file existed. Will try to save to it.")
-
-            with open(self.persistence_file_path) as f:
-                #if self.DEBUG:
-                #    print("saving persistent data: " + str(self.persistent_data))
-                json.dump( self.persistent_data, open( self.persistence_file_path, 'w+' ) )
+            with self.save_lock:
+                # Write to a temporary file first, so that a power cut can't damage the settings
+                temporary_path = self.persistence_file_path + '.tmp'
+                with open(temporary_path, 'w') as f:
+                    json.dump( self.persistent_data, f )
+                os.replace(temporary_path, self.persistence_file_path)
                 if self.DEBUG:
                     print("Data stored")
                 return True
@@ -2075,14 +1536,17 @@ class PrivacyManagerAPIHandler(APIHandler):
 #
 
     # Deletes data from ALL logs for the last few minutes/hours
+    # Returns True only if every log could be cleaned
     def quick_delete_filter(self,duration):
+        all_deleted = False
         if self.DEBUG:
             print("in quick delete")
         try:
             if self.DEBUG:
                 print("in quick delete filter, with duration: " + str(duration))
         
-            self.get_logs_list()
+            # These methods return a string if there was an error
+            all_deleted = not isinstance(self.get_logs_list(), str)
         
             current_time = int(time_module.time()) * 1000
             early_time = current_time - (duration * 60 * 1000) # milliseconds
@@ -2093,13 +1557,24 @@ class PrivacyManagerAPIHandler(APIHandler):
                 if self.DEBUG:
                     print("x")
                     print("quick deleting. Log_id: " + str(log_id) + ", data_type: " + str(log_data_type) + ", early_time: " + str(early_time) + ", current_time: " + str(current_time))
-                self.point_delete(log_id,log_data_type, early_time, current_time * 1000)
-        
-            self.adapter.send_pairing_prompt("Deleted the last " + str(duration) + " minutes of log data")
+                outcome = self.point_delete(log_id,log_data_type, early_time, current_time * 1000)
+                if isinstance(outcome, str) and outcome != "No matching point(s) found": # having nothing to delete is fine
+                    print("Quick delete: could not delete data from log " + str(log_id) + ": " + str(outcome))
+                    all_deleted = False
             
         except Exception as ex:
-            if self.DEBUG:
-                print("error in quick_delete_filter: " + str(ex))
+            print("error in quick_delete_filter: " + str(ex))
+            all_deleted = False
+        
+        try:
+            if all_deleted:
+                self.adapter.send_pairing_prompt("Deleted the last " + str(duration) + " minutes of log data")
+            else:
+                self.adapter.send_pairing_prompt("Not all log data could be deleted. Please try again.")
+        except Exception as ex:
+            print("Error sending quick delete message: " + str(ex))
+        
+        return all_deleted
 
 
 
@@ -2171,6 +1646,17 @@ class PrivacyManagerAPIHandler(APIHandler):
 
 
 
+
+
+def moment_has_passed(moment, last_check, now):
+    """ Returns True if the moment occured since the last check. Moments from over ten minutes ago are skipped, since then the system clock has likely jumped. """
+    return moment is not None and last_check < moment <= now and now - moment < timedelta(minutes=10)
+
+
+def to_boolean_value(value):
+    """ Normally 0 or 1. After pruning it can be a fraction: 0.37 means it was on for 37 percent of the time. """
+    value = min(1, max(0, float(value)))
+    return int(value) if value in (0, 1) else value
 
 
 def extract_mac(line):

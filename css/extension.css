@@ -338,6 +338,93 @@
 }
 
 
+.extension-privacy-manager-print-row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1rem;
+    justify-content:space-between;
+    align-items:center;
+}
+
+.extension-privacy-manager-print-log{
+    padding:1rem;
+    margin-bottom:.5rem;
+    background-color:rgba(0,0,0,.1);
+    border-radius:.5rem;
+}
+
+.extension-privacy-manager-print-log-title{
+    flex:1 1 20rem;
+    overflow-wrap:anywhere;
+}
+
+/* Stays in view while scrolling through the logs. The content can't be a scroll container then. */
+#extension-privacy-manager-content.extension-privacy-manager-active-tab-print{
+    overflow:visible;
+}
+
+#extension-privacy-manager-print-bar{
+    position:sticky;
+    bottom:0;
+    z-index:1;
+    margin-top:2rem;
+    padding:1rem 2rem;
+    background-color:#3f6d8f;
+    border-radius:.5rem;
+    box-shadow:0 0 1rem rgba(0,0,0,.3);
+}
+
+#extension-privacy-manager-print-bar #extension-privacy-manager-print-settings-saved,
+#extension-privacy-manager-print-bar #extension-privacy-manager-print-settings-saved-error{
+    margin:0 0 1rem 0;
+}
+
+#extension-privacy-manager-print-next{
+    margin-bottom:.5rem;
+}
+
+#extension-privacy-manager-print-status{
+    flex:1 1 10rem;
+}
+
+.extension-privacy-manager-print-options{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1rem 2rem;
+    align-items:center;
+    margin-top:1rem;
+}
+
+#extension-privacy-manager-content .extension-privacy-manager-print-options label{
+    display:flex;
+    gap:.8rem;
+    align-items:center;
+}
+
+.extension-privacy-manager-print-options svg{
+    width:5rem;
+    height:5rem;
+}
+
+.extension-privacy-manager-print-log p{
+    margin:1rem 0 0 0;
+    font-size:1.4rem;
+}
+
+.extension-privacy-manager-print-warning{
+    padding:.8rem 1rem;
+    border-left:.4rem solid orange;
+    background-color:rgba(0,0,0,.2);
+}
+
+#extension-privacy-manager-print-preview img{
+    display:block;
+    max-width:100%;
+    margin:2rem auto 0 auto;
+    background:white;
+}
+
+
 #extension-privacy-manager-printable-icons-list{
     display:flex;
     flex-wrap:wrap;
@@ -612,7 +699,97 @@
 
 
 
+/*  PRUNING */
+
+#extension-privacy-manager-prune-result button:disabled,
+#extension-privacy-manager-prune-check-button:disabled{
+    opacity:.4;
+}
+
+#extension-privacy-manager-content label.extension-privacy-manager-print-log{
+    display:flex;
+    cursor:pointer;
+}
+
+
 /*  SCULPTOR OPTIONS */
+
+#extension-privacy-manager-sculptor-zoom{
+    display:flex;
+    flex-wrap:wrap;
+    gap:1rem;
+    justify-content:space-between;
+    align-items:center;
+    padding:1rem 2rem;
+}
+
+#extension-privacy-manager-sculptor-zoom-note{
+    flex:1 1 20rem;
+}
+
+
+#extension-privacy-manager-print-period{
+    position:fixed;
+    top:0;
+    left:0;
+    right:0;
+    bottom:0;
+    z-index:1000;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:2rem;
+    box-sizing:border-box;
+    background-color:rgba(0,0,0,.6);
+}
+
+#extension-privacy-manager-print-period-window{
+    width:80rem;
+    max-width:100%;
+    max-height:100%;
+    overflow:auto;
+    box-sizing:border-box;
+    padding:2rem 2rem 0 2rem;
+    background-color:#3f6d8f;
+    border-radius:.5rem;
+    outline:none;
+}
+
+#extension-privacy-manager-print-period-window h3{
+    margin-top:0;
+}
+
+#extension-privacy-manager-print-period-window input[type=datetime-local]{
+    font-size:1.6rem;
+    padding:.6rem;
+}
+
+#extension-privacy-manager-print-period-log{
+    font-weight:bold;
+    overflow-wrap:anywhere;
+}
+
+#extension-privacy-manager-print-period-preview img{
+    display:block;
+    max-width:100%;
+    margin:0 auto 2rem auto;
+    background:white;
+}
+
+#extension-privacy-manager-print-period-bar{
+    position:sticky;
+    bottom:0;
+    padding:1rem 0;
+    background-color:#3f6d8f;
+}
+
+#extension-privacy-manager-print-period-status{
+    flex:1 1 10rem;
+}
+
+#extension-privacy-manager-print-period-print:disabled{
+    opacity:.4;
+}
 
 
 #extension-privacy-manager-thing-options{

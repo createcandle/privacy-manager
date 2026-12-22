@@ -80,14 +80,12 @@ class PrivacyManagerDevice(Device):
         
         self._id = device_name
         self.id = device_name
-        self.name = device_name
-        
         self.adapter = adapter
         self.api_handler = self.adapter.api_handler
         self._type.append(device_type)
         #self._type = ['OnOffSwitch']
 
-        
+        self.name = device_name
         self.title = device_title
         self.description = 'Manage your privacy'
 
@@ -206,7 +204,13 @@ class PrivacyManagerProperty(Property):
 
         try:
             
-            if self.name == 'data_deletion':
+            if self.name == 'data_deletion' and value != True:
+                # Switching the button off should never delete data
+                self.value = False
+                self.set_cached_value(False)
+                self.device.notify_property_changed(self)
+            
+            elif self.name == 'data_deletion':
                 self.value = True
                 self.set_cached_value(value)
                 self.device.notify_property_changed(self)
@@ -224,7 +228,12 @@ class PrivacyManagerProperty(Property):
             elif self.name == 'data_deletion_duration':
                 if self.device.adapter.DEBUG:
                     print("incoming data_deletion_duration enum string: " + str(value))
-                self.device.adapter.api_handler.persistent_data['duration'] = self.device.adapter.api_handler.duration_name_to_int_lookup(str(value))
+                duration = self.device.adapter.api_handler.duration_name_to_int_lookup(str(value))
+                if duration is None:
+                    print("Error: unknown time span: " + str(value))
+                    return
+                self.device.adapter.api_handler.persistent_data['duration'] = duration
+                self.device.adapter.api_handler.save_persistent_data()
                 if self.device.adapter.DEBUG:
                     print("self.device.adapter.api_handler.persistent_data['duration'] is now: " + str(self.device.adapter.api_handler.persistent_data['duration']))
                 self.update(value)
@@ -233,6 +242,7 @@ class PrivacyManagerProperty(Property):
                 options = ['low','medium','high']
                 if str(value) in options:
                     self.device.adapter.api_handler.persistent_data['printer_contrast'] = str(value)
+                    self.device.adapter.api_handler.save_persistent_data()
                     self.update(value)
                 
             else:

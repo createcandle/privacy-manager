@@ -4,6 +4,7 @@
             super('privacy-manager');
             //console.log("Adding privacy manager to menu");
             this.addMenuEntry('Privacy Manager');
+            window.addEventListener('resize', () => this.place_print_bar());
 
             this.debug = false;
             
@@ -162,19 +163,20 @@
                                     API.getJson('/things/' + my_thing_id + '/properties/' + my_property_id)
                                     .then((prop2) => {
                                  
-                                        if(typeof prop2 == 'object'){
-                                            // gateway 1.0.0
-                                            if(Object.keys(prop2).length === 0 && this.debug){
-                                                console.log(property_id + " was Undefined");
-                                            }
-                                            else if(prop2[property_name] == null && this.debug){
-                                                console.log(property_id + " WAS NULL");
-                                            
+                                        // Older gateways wrap the value in an object: {property_id: value}
+                                        const wrapped = prop2 !== null && typeof prop2 == 'object' && prop2.hasOwnProperty(my_property_id);
+                                        if(wrapped){
+                                            prop2 = prop2[my_property_id];
+                                        }
+                                        
+                                        if(prop2 !== null && typeof prop2 == 'object'){
+                                            if(this.debug){
+                                                console.log("privacy manager debug: unexpected property value: ", my_property_id, prop2);
                                             }
                                         }
                                         else{
                                             if(prop2 == null && this.debug){
-                                                console.log(property_id + " WAS NULL: ", prop2);
+                                                console.log(my_property_id + " WAS NULL");
                                             }
                                         
                                             let property_value = prop2; //properties[prop]['value'];
@@ -324,6 +326,7 @@
                                             }
                                 
                                             // Automatically check the checkbox if the property is changed
+                                            let last_value = input_el.value;
                                             input_el.addEventListener('change', (event) => {
                     	                        if(this.debug){
                     	                            console.log("privacy manager: things: property value changed. Event: ", event);
@@ -332,7 +335,31 @@
                                                 }
                                     
                                     
-                                                API.putJson(`/things/${my_thing_id}/properties/${my_property_id}`, event.target.value);
+                                                // The gateway only accepts values of the correct type
+                                                const type = properties[prop]['type'];
+                                                const chosen_value = event.target.value;
+                                                let new_value = chosen_value;
+                                                if(type == 'boolean'){
+                                                    new_value = chosen_value == 'true';
+                                                }
+                                                else if(type == 'integer' || type == 'float' || type == 'number'){
+                                                    new_value = parseFloat(chosen_value);
+                                                }
+                                                
+                                                if((type == 'boolean' && chosen_value == 'unknown') || Number.isNaN(new_value)){
+                                                    input_el.value = last_value;
+                                                    return;
+                                                }
+                                                
+                                                API.putJson(`/things/${my_thing_id}/properties/${my_property_id}`, wrapped ? {[my_property_id]: new_value} : new_value)
+                                                .then(() => {
+                                                    last_value = chosen_value;
+                                                })
+                                                .catch((err) => {
+                                                    console.log("Privacy manager: error changing privacy setting: ", err);
+                                                    input_el.value = last_value;
+                                                    alert("Error: the setting could not be changed");
+                                                });
                                     
                                                 //console.log("event.currentTarget.parentNode: ", event.currentTarget.parentNode);
                                                 //const parent_el = event.currentTarget.closest('.extension-privacy-manager-things-edit-item-property');
@@ -410,7 +437,7 @@
 
 
         // Sculptor things list
-        create_sculptor_thing_list(logs_list) {
+        create_sculptor_thing_list(logs_list, things_loaded=true) {
             if(this.debug){
                 console.log("privacy manager: in create_sculptor_thing_list. logs_list: ", logs_list);
             }
@@ -429,21 +456,7 @@
 
                 for (var key in logs_list) {
                     //console.log(key);
-                    let dataline = JSON.parse(logs_list[key]['name']);
-
-                    // Create the nice name string
-                    const nice_name = this.get_thing_and_property_string(dataline['thing'],dataline['property']);
-                    logs_list[key]['nice_name'] = nice_name;
-                
-                    // If the generated nicename is the same as the thing name, that indicates the device is not available.
-                    if(nice_name == dataline['thing']){
-                        logs_list[key]['missing'] = true;
-                        logs_list[key]['nice_name'] = nice_name + " " + dataline['property'];
-                    }
-                    else{
-                        logs_list[key]['missing'] = false;
-                    }
-                    //const nice_name = this.get_thing_and_property_string(dataline['thing'],dataline['property']);
+                    logs_list[key]['nice_name'] = this.get_log_title(logs_list[key]['id'], logs_list[key]['name'], things_loaded);
                 }
             
                 // Sort the list
@@ -486,6 +499,7 @@
                     }
                 }
                 logs_list.sort(alphabetical_sort);
+                this.sculptor_logs = logs_list;
                 if(this.debug){
                     console.log("sorted logs list with nicenames: ", logs_list);
                 }
@@ -498,32 +512,28 @@
                     //var this_object = this;
                     //console.log(this_object);
                 
-                    if(logs_list[key]['missing'] == false ){
-                        var node = document.createElement("LI"); // Create a <li> node
-                        node.setAttribute("data-property-id", logs_list[key]['id']);
-                        node.setAttribute("data-data-type", logs_list[key]['data_type']);
-                
-                        /*
-                        var human_readable_thing_title = dataline['thing'];
-                        if (human_readable_thing_title in this.thing_title_lookup_table) {
-                            human_readable_thing_title = this.thing_title_lookup_table[human_readable_thing_title];
-                        }
-                        */
-                
-                        //const nice_name = this.get_thing_and_property_string(dataline['thing'],dataline['property']);
-                        //console.log("nice name: " + nice_name);
-                        var textnode = document.createTextNode( logs_list[key]['nice_name']); // Create a text node
-                        node.appendChild(textnode);
-                
-                        node.onclick = (event) => {
-                            document.getElementById('extension-privacy-manager-thing-options').style.display = 'none';
-                            this.thing_list_click(event.target);
-                        };
-                
-                        thing_list.appendChild(node);
+                    var node = document.createElement("LI"); // Create a <li> node
+                    node.setAttribute("data-property-id", logs_list[key]['id']);
+                    node.setAttribute("data-data-type", logs_list[key]['data_type']);
+            
+                    /*
+                    var human_readable_thing_title = dataline['thing'];
+                    if (human_readable_thing_title in this.thing_title_lookup_table) {
+                        human_readable_thing_title = this.thing_title_lookup_table[human_readable_thing_title];
                     }
-                
-                
+                    */
+            
+                    //const nice_name = this.get_thing_and_property_string(dataline['thing'],dataline['property']);
+                    //console.log("nice name: " + nice_name);
+                    var textnode = document.createTextNode( logs_list[key]['nice_name']); // Create a text node
+                    node.appendChild(textnode);
+            
+                    node.onclick = (event) => {
+                        document.getElementById('extension-privacy-manager-thing-options').style.display = 'none';
+                        this.thing_list_click(event.target);
+                    };
+            
+                    thing_list.appendChild(node);
                 }
                 pre.innerText = "";
             }
@@ -534,85 +544,59 @@
 
 
 
-        display_thing_data(property_id, data_type, raw_data) { // Uses json to generate dataviz
+        // Loads a log and shows it. Large logs are too much for the browser, so the controller then only sends the lowest and highest point of each moment in time.
+        // Zooming in loads more detail. To keep looking at the same period, provide it as view.
+        load_thing_data(property_id, data_type, view=null) {
+            const dataviz_el = document.getElementById('extension-privacy-manager-thing-dataviz');
+            this.sculptor_request = (this.sculptor_request || 0) + 1; // if another log is selected in the meantime, then the response is ignored
+            const request = this.sculptor_request;
+            document.getElementById("extension-privacy-manager-sculptor-loading-data").style.display = 'flex';
+            dataviz_el.style.opacity = .5;
+            
+            return window.API.postJson(
+                `/extensions/${this.id}/api/get_property_data`, {
+                    'property_id': property_id,
+                    'data_type': data_type
+                }
+            ).then((body) => {
+                if(request != this.sculptor_request){return}
+                if(body['state'] != 'ok'){
+                    throw new Error(body['data']);
+                }
+                dataviz_el.style.opacity = 1;
+                this.display_thing_data(property_id, data_type, body['data'], view);
+            }).catch((e) => {
+                if(request != this.sculptor_request){return}
+                console.log("Privacy manager: error getting property data: ", e);
+                dataviz_el.style.opacity = 1;
+                document.getElementById("extension-privacy-manager-sculptor-loading-data").style.display = 'none';
+                document.getElementById('extension-privacy-manager-response-data').innerText = 'The data could not be loaded. Please try again.';
+                document.getElementById('extension-privacy-manager-response').style.display = 'block';
+            });
+        }
+
+
+        display_thing_data(property_id, data_type, log_data, view=null) { // Uses json to generate dataviz
             
             try{
-                //console.log("in display_thing_data. property_id: " + property_id);
-                const dataviz = document.getElementById('extension-privacy-manager-thing-dataviz');
+                const request = this.sculptor_request;
                 document.getElementById("extension-privacy-manager-sculptor-loading-data").style.display = 'none';
-                //console.log("dataviz:",dataviz);
-                //dataviz.innerHTML = "";
-            
-            
-                if(raw_data.length == 0){
-                    //console.log("no data to visualize");
-                    document.getElementById('extension-privacy-manager-no-data-available').style.display = 'block';
-                    document.getElementById("extension-privacy-manager-thing-dataviz-svg").style.display = 'none';
-                }
-                else{
-                    document.getElementById('extension-privacy-manager-no-data-available').style.display = 'none';
-                    document.getElementById("extension-privacy-manager-thing-dataviz-svg").style.display = 'block';
-                    /*
-                    let svg_element = document.createElement("svg");  
-                    svg_element.classList.add('extension-privacy-manager-thing-dataviz-svg');
-                    dataviz.appendChild(svg_element); 
-                    */
-                }
-
-            
-                var data = []
-
-                for (var key in raw_data) {
-                    data.push({
-                        'date': raw_data[key]['date'],
-                        'value': raw_data[key]['value']
-                    });
-                }
-
-            
-                //document.body.appendChild(btn);  
-            
-                var elem = document.getElementById("extension-privacy-manager-thing-dataviz-svg > *");
-                if (elem != null) {
-                    elem.parentNode.removeChild(elem);
-                }
+                document.getElementById('extension-privacy-manager-response').style.display = 'none';
                 
-                //console.log("svg? ", typeof document.getElementById('extension-privacy-manager-thing-dataviz-svg'));
-
-                //var svg = d3.select("#extension-privacy-manager-thing-dataviz").append("svg"),
-                var svg = d3.select("#extension-privacy-manager-thing-dataviz-svg"),
-                    margin = {
-                        top: 20,
-                        right: 40,
-                        bottom: 110,
-                        left: 40
-                    },
-                    margin2 = {
-                        top: 430,
-                        right: 40,
-                        bottom: 30,
-                        left: 40
-                    }
-                    //,
-                    //width = +svg.attr("width") - margin.left - margin.right,
-                    //height = +svg.attr("height") - margin.top - margin.bottom,
-                    //height2 = +svg.attr("height") - margin2.top - margin2.bottom;
-
-
+                const has_data = log_data.points.length > 0;
+                document.getElementById('extension-privacy-manager-no-data-available').style.display = has_data ? 'none' : 'block';
+                document.getElementById("extension-privacy-manager-thing-dataviz-svg").style.display = has_data ? 'block' : 'none';
+                document.getElementById('extension-privacy-manager-sculptor-zoom').style.display = has_data ? 'flex' : 'none';
+                document.getElementById('extension-privacy-manager-sculptor-hoverer').style.display = 'none';
+                
+                var svg = d3.select("#extension-privacy-manager-thing-dataviz-svg");
                 svg.selectAll("*").remove();
-
-                var date_array = [];
-                var value_array = [];
-
-                data.forEach(function(arrayItem) {
-                    date_array.push(new Date(arrayItem['date']));
-                    value_array.push(arrayItem['value']);
-                });
-
+                svg.on('.zoom', null);
+                if(!has_data){
+                    return;
+                }
 
                 // Dimensions and margins
-                var svg = d3.select("#extension-privacy-manager-thing-dataviz-svg");
-
                 //var width = +svg.attr("width")
                 var width = document.getElementById('extension-privacy-manager-thing-dataviz').offsetWidth - 10;
                 //console.log("offsetWidth = " + width);
@@ -640,24 +624,11 @@
                     .attr("width", width)
                     .attr("height", height);
 
-                // Give the data a bit more space at the top and bottom
-                var extra_low = d3.min(value_array) - 1;
-                var extra_high = d3.max(value_array) + 1;
-
-                // Check if the minimum and maximum date range has changed/expanded. This is used when deleting data.
-                var minimum_time = d3.min(date_array);
-                var maximum_time = d3.max(date_array);
-                
-                // not currently used, but could be useful?
-                //var minimum_value = d3.min(value_array); 
-                //var maximum_value = d3.max(value_array);
-
-                if (minimum_time < this.min_time) {
-                    this.min_time = minimum_time;
-                }
-                if (maximum_time > this.max_time) {
-                    this.max_time = maximum_time;
-                }
+                // The date range of the entire log. This is used when deleting data.
+                var minimum_time = new Date(log_data.first);
+                var maximum_time = new Date(log_data.last);
+                this.min_time = minimum_time;
+                this.max_time = maximum_time;
 
                 // create scale objects
                 var xScale = d3.scaleTime()
@@ -665,8 +636,7 @@
                     .domain([minimum_time, maximum_time])
                     .range([0, width]);
                 var yScale = d3.scaleLinear()
-                    //.domain(d3.extent(value_array))
-                    .domain([d3.min(value_array) - 1, d3.max(value_array) + 1])
+                    .domain([log_data.low - 1, log_data.high + 1]) // a bit more space at the top and bottom
                     .range([height, 0]);
 
                 // create axes
@@ -692,7 +662,6 @@
                     .style("fill", "none")
                     .style("pointer-events", "all")
                     .attr('transform', 'translate(' + margin.left + ',' + margin.top + ')')
-                //rectangle_overlay.call(zoom);
 
                 // Create datapoints holder
                 var points_g = svg.append("g")
@@ -701,31 +670,39 @@
                     .classed("points_g", true);
 
 
-                // Draw Datapoints
-                var points = points_g.selectAll("circle").data(data);
-
-                points = points.enter().append("circle")
-                    .attr('cx', function(d) {
-                        return xScale(new Date(d.date))
-                    })
-                    .attr('cy', function(d) {
-                        return yScale(d.value)
-                    })
-                    .attr('r', 5)
-                    .style("fill-opacity", .5)
-                    .attr('class', 'extension-privacy-manager-svg-circle')
-                    .attr("data-value", function(d) {
-                        return d.value;
-                    })
-                    .attr("data-date", function(d) {
-                        return d.date;
-                    })
-                    .attr("data-property-id", property_id)
-                    .attr("data-data-type", data_type);
+                // Draws the points, and connects them to the mouse events
+                var current_xScale = xScale;
+                const draw_points = (data) => {
+                    points_g.selectAll("circle").remove();
+                    points_g.selectAll("circle").data(data.points).enter().append("circle")
+                        .attr('cx', (d) => current_xScale(d.date))
+                        .attr('cy', (d) => yScale(d.value))
+                        .attr('r', 5)
+                        .style("fill-opacity", .5)
+                        .attr('class', 'extension-privacy-manager-svg-circle')
+                        .attr("data-value", (d) => d.value)
+                        .attr("data-date", (d) => d.date)
+                        .attr("data-property-id", property_id)
+                        .attr("data-data-type", data_type);
+                    
+                    // Keep showing which point is selected
+                    const selected_date = document.getElementById('extension-privacy-manager-input-change-old-epoch').value;
+                    if(selected_date != '' && document.getElementById('extension-privacy-manager-thing-options').style.display == 'block'){
+                        points_g.selectAll("circle").filter((d) => String(d.date) == selected_date).style("fill", "magenta");
+                    }
+                    add_mouse_events();
+                    
+                    const shown = data.points.length;
+                    let note = data.total.toLocaleString() + (data.total == 1 ? ' point' : ' points');
+                    if(shown < data.total){
+                        note = 'Showing ' + shown.toLocaleString() + ' of ' + note + ' in this period: the lowest and highest of each moment. Zoom in to see more.';
+                    }
+                    document.getElementById('extension-privacy-manager-sculptor-zoom-note').innerText = note;
+                };
 
 
                 // Points mouse events
-                points_g.selectAll("circle")
+                const add_mouse_events = () => points_g.selectAll("circle")
                     .on("mouseover", function(d) {
                         //console.log("point hover: ", this, d);
                         this.setAttribute('fill-opacity', 1);
@@ -737,7 +714,11 @@
                         if(cx > 40){ // && cy < 350
                             const hoverer = document.getElementById('extension-privacy-manager-sculptor-hoverer');
                             const hoverer_value = document.getElementById('extension-privacy-manager-sculptor-hoverer-value');
-                            hoverer_value.innerText = parseFloat(this.getAttribute('data-value')).toFixed(2);
+                            const value = parseFloat(this.getAttribute('data-value'));
+                            hoverer_value.innerText = value.toFixed(2);
+                            if(data_type == 'metricsBoolean' && value > 0 && value < 1){ // after pruning this is the share of the time that it was on
+                                hoverer_value.innerText = parseFloat((value * 100).toFixed(2)) + '%';
+                            }
                             hoverer.style.display = 'block';
                         
                             //hoverer.style.left = this.getAttribute('cx' ) + 'px';
@@ -791,47 +772,84 @@
                         //console.log("select.getDate() = ", select.getDate() );
                         //console.log("select.getMonth() = ", select.getMonth() );
                         document.getElementById('extension-privacy-manager-input-month').value = select.getMonth();
-                        document.getElementById('extension-privacy-manager-input-year').value = select.getFullYear();
+                        const year_dropdown = document.getElementById('extension-privacy-manager-input-year');
+                        const point_year = String(select.getFullYear());
+                        if(!Array.from(year_dropdown.options).some((option) => option.value === point_year)){
+                            year_dropdown.add(new Option(point_year, point_year));
+                        }
+                        year_dropdown.value = point_year;
                         document.getElementById('extension-privacy-manager-input-millis').value = select.getMilliseconds();
                         
                         window.scrollTo(0,document.body.scrollHeight);
                     })
 
 
-                // Zooming
+                // Zooming. It's possible to zoom in until about five minutes fill the screen.
                 var zoom = d3.zoom()
-                    .scaleExtent([.5, 20])
+                    .scaleExtent([.5, Math.max(20, (log_data.last - log_data.first) / 300000)])
                     .extent([
                         [0, 0],
                         [width, height]
                     ])
-                    .on("zoom", zoomed);
+                    .on("zoom", () => {
+                        current_xScale = d3.event.transform.rescaleX(xScale);
+                        gX.call(xAxis.scale(current_xScale));
+                        points_g.selectAll("circle").attr('cx', (d) => current_xScale(d.date));
+                        this.sculptor_view = current_xScale.domain().map((date) => date.getTime());
+                        
+                        // Get the details of the visible period, once the zooming stops
+                        if(log_data.points.length < log_data.total){
+                            clearTimeout(this.sculptor_zoom_timeout);
+                            this.sculptor_zoom_timeout = setTimeout(load_details, 300);
+                        }
+                    });
 
-                rectangle_overlay.call(zoom);
+                let details_request = 0;
+                const load_details = () => {
+                    if(request != this.sculptor_request){return} // another log is being shown
+                    details_request++;
+                    const this_details_request = details_request;
+                    const [start, end] = this.sculptor_view;
+                    if(start <= log_data.first && end >= log_data.last){
+                        draw_points(log_data);
+                        return;
+                    }
+                    // Also get some points on both sides, for when the graph is moved a little
+                    const extra = (end - start) / 4;
+                    window.API.postJson(
+                        `/extensions/${this.id}/api/get_property_data`, {
+                            'property_id': property_id,
+                            'data_type': data_type,
+                            'start': Math.round(start - extra),
+                            'end': Math.round(end + extra)
+                        }
+                    ).then((body) => {
+                        if(request == this.sculptor_request && this_details_request == details_request && body['state'] == 'ok'){
+                            draw_points(body['data']);
+                        }
+                    }).catch((e) => {
+                        console.log("Privacy manager: error getting details: ", e);
+                    });
+                };
+
+                draw_points(log_data);
+                this.sculptor_view = [log_data.first, log_data.last];
+                this.sculptor_log = {'id': String(property_id), 'data_type': data_type};
+                svg.call(zoom).on('dblclick.zoom', null);
+                
+                document.getElementById('extension-privacy-manager-sculptor-zoom-in').onclick = () => svg.call(zoom.scaleBy, 3);
+                document.getElementById('extension-privacy-manager-sculptor-zoom-out').onclick = () => svg.call(zoom.scaleBy, 1 / 3);
+                document.getElementById('extension-privacy-manager-sculptor-zoom-reset').onclick = () => svg.call(zoom.transform, d3.zoomIdentity);
+                
+                // Go back to the period that was visible before a point was changed
+                if(view != null && view[1] > log_data.first && view[0] < log_data.last){
+                    const scale = width / (xScale(view[1]) - xScale(view[0]));
+                    svg.call(zoom.transform, d3.zoomIdentity.scale(scale).translate(-xScale(view[0]), 0));
+                }
             }
             catch(e){
                 console.log("Error showing dataviz: ", e);
             }
-            
-
-            function zoomed() {
-
-                // Create new scale
-                var new_xScale = d3.event.transform.rescaleX(xScale);
-                var new_yScale = d3.event.transform.rescaleY(yScale);
-
-                // Update axis
-                gX.call(xAxis.scale(new_xScale));
-
-                points.data(data)
-                    .attr('cx', function(d) {
-                        return new_xScale(d.date)
-                    })
-                    .attr('cy', function(d) {
-                        return yScale(d.value)
-                    })
-            }
-
         }
 
 
@@ -848,7 +866,6 @@
                 return;
             }
             const pre = document.getElementById('extension-privacy-manager-response-data');
-            const dataviz_el = document.getElementById('extension-privacy-manager-thing-dataviz');
             
             // Update CSS
             var remove_click_css_list = document.querySelectorAll('#extension-privacy-manager-thing-list > *');
@@ -865,27 +882,8 @@
             
             document.getElementById("extension-privacy-manager-thing-dataviz").scrollIntoView();
             //document.getElementById("extension-privacy-manager-thing-dataviz").innerHTML = '<div style="padding: 15rem 0; text-align:center"><div class="extension-privacy-manager-spinner"><div></div><div></div><div></div><div></div></div></div>';
-            document.getElementById("extension-privacy-manager-sculptor-loading-data").style.display = 'flex';
-            
-            // Get data for selected thing
-            dataviz_el.style.opacity = .5;
-            window.API.postJson(
-                `/extensions/${this.id}/api/get_property_data`, {
-                    'property_id': target_property_id,
-                    'data_type': target_data_type
-                }
-            ).then((body) => {
-                dataviz_el.style.opacity = 1;
-                //console.log(body);
-                this.display_thing_data(target_property_id, target_data_type, body['data']);
-                
-                //pre.innerText = JSON.stringify(body, null, 2);
-                //pre.innerText = body['state'];
-            }).catch((e) => {
-                console.log("Privacy manager: error getting property data: " + e);
-                pre.innerText = e.toString();
-            });
-
+            document.getElementById('extension-privacy-manager-input-change-old-epoch').value = '';
+            this.load_thing_data(target_property_id, target_data_type);
         }
 
 
@@ -947,25 +945,32 @@
 
             pre.innerText = "";
             
-            API.getThings().then((things) => {
-                for (let key in things) {
-                    //console.log("lookup device source: ", things[key]);
-                    
-                    var thing_id = things[key]['href'].substr(things[key]['href'].lastIndexOf('/') + 1);
-                    this.thing_title_lookup_table[thing_id] = {'title':things[key]['title'], 'properties':{} };
-                    
-                    for (let property_name in things[key].properties ) {
-                        //console.log("property_name?: ", property_name);
-                        //console.log(things[key].properties[property_name]);
-                        
-                        //things[key].properties[property_name].name
-                        //things[key].properties[property_name].title
-                        
-                        this.thing_title_lookup_table[thing_id].properties[property_name] = things[key].properties[property_name].title;
-                        
-                    }
+            // The print tab starts with the saved settings
+            this.print_info = null;
+            this.print_logs = [];
+            this.print_settings_changed = false;
+            this.print_busy = false;
+            
+            // Offer every year from 2019 up to the current one
+            const year_dropdown = document.getElementById('extension-privacy-manager-input-year');
+            year_dropdown.innerHTML = '<option value=""></option>';
+            for (let year = new Date().getFullYear(); year >= 2019; year--) {
+                year_dropdown.add(new Option(year, year));
+            }
+            
+            this.log_titles = {};
+            this.things_loaded = API.getThings().then(async (things) => {
+                this.update_thing_titles(things);
+                try{
+                    this.update_log_titles(await window.API.getLogs());
                 }
-                //console.log("complete things lookup table: ", this.thing_title_lookup_table);
+                catch(e){
+                    console.log("Privacy manager: could not load logs: ", e);
+                }
+                return true;
+            }).catch((e) => {
+                console.log("Privacy manager: could not load things: ", e);
+                return false;
             });
 
             
@@ -992,6 +997,7 @@
             
             // Print
             tab_button_print.addEventListener('click', (target) => {
+                this.place_print_bar();
                 //console.log("showing print tab and calling printer_init");
                 //this.scan_for_printer();
                 this.show_printer_state();
@@ -1000,6 +1006,30 @@
             // Data sculptor tab
             tab_button_sculptor.addEventListener('click', () => {                
                 this.init_data_sculptor();
+            });
+            
+            
+            // Print a period of the log that is shown in the data sculptor
+            const print_period_el = document.getElementById('extension-privacy-manager-print-period');
+            for(let i = 1; i <= 50; i++){
+                document.getElementById('extension-privacy-manager-print-period-sheets').add(new Option(i, i));
+            }
+            document.getElementById('extension-privacy-manager-print-period-open').addEventListener('click', () => {
+                this.open_print_period();
+            });
+            document.getElementById('extension-privacy-manager-print-period-close').addEventListener('click', () => {
+                this.close_print_period();
+            });
+            document.getElementById('extension-privacy-manager-print-period-print').addEventListener('click', () => {
+                this.print_period();
+            });
+            print_period_el.addEventListener('change', () => {
+                this.update_print_period();
+            });
+            print_period_el.addEventListener('keydown', (event) => {
+                if(event.key == 'Escape'){
+                    this.close_print_period();
+                }
             });
             
             
@@ -1040,17 +1070,39 @@
                     }
 
                 ).then((body) => {
-                    //console.log("quick delete ajax API was called succcesfully: ", body);
+                    if(body['state'] != 'ok'){
+                        alert("Error: not all log data could be deleted. Please try again.");
+                    }
                     //thing_list.innerText = body['data'];
                     //this.show_internal_logs(body['data']);
 
                 }).catch((e) => {
                     //pre.innerText = e.toString();
                     console.log("Privacy manager: error in quick delete response: ", e);
+                    alert("Error: the log data could not be deleted");
                 });
 
             });
             
+            
+            
+            // Pruning
+            document.getElementById('extension-privacy-manager-prune-check-button').addEventListener('click', () => {
+                this.prune('check');
+            });
+            document.getElementById('extension-privacy-manager-prune-button').addEventListener('click', () => {
+                const log_ids = this.get_prune_selection().map((log) => log.id);
+                if(confirm("Are you sure you want to replace the old data of " + log_ids.length + (log_ids.length == 1 ? " log" : " logs") + " with averages? This can not be undone.")){
+                    this.prune('prune', log_ids);
+                }
+            });
+            document.getElementById('extension-privacy-manager-prune-logs').addEventListener('change', () => {
+                this.update_prune_total();
+            });
+            
+            // If pruning was started earlier, then show how it's going
+            this.prune_logs = null;
+            this.prune('state');
             
             
             // PRINT BUTTONS
@@ -1120,6 +1172,7 @@
                     document.getElementById('extension-privacy-manager-printer-connected').innerText = "";
                     document.getElementById('extension-privacy-manager-printer-list-name').innerText = "";
                     document.getElementById('extension-privacy-manager-printer-list-mac').innerText = "";
+                    this.show_printer_state();
                 }).catch((e) => {
                     console.log("Privacy manager: error in forget printer response: ", e);
                     document.getElementById('extension-privacy-manager-forget-printer-button').style.display = 'block';
@@ -1128,34 +1181,27 @@
             
             
             
-            // print now button
-            document.getElementById('extension-privacy-manager-print-now-button').addEventListener('click', (target) => {
-                //console.log("print now button clicked");
-                if(confirm("Are you sure? This will print and then delete all existing data for this particular log.")){
-                    window.API.postJson(
-                        `/extensions/${this.id}/api/print_now` //,{'printer_log':printer_log, 'printer_interval':printer_interval}
-
-                    ).then((body) => {
-                        //console.log(body);
-                        
-                        if(body.print_result.state == 'error'){
-                            if(typeof body.print_result.message != 'undefined'){
-                                alert("Error: " + body.print_result.message);
-                            }
-                            else{
-                                alert("Could not print. Perhaps the printer is not connected, or there is no data to print?")
-                            }
-                            
-                        }
-                        else{
-                            //console.log("test print was succesful");
-                        }
-                        
-                    }).catch((e) => {
-                        console.log("Privacy manager: error in print now: ", e);
-                    });
+            // Printing of logs
+            document.getElementById('extension-privacy-manager-print-now-button').addEventListener('click', () => {
+                this.print_now();
+            });
+            document.getElementById('extension-privacy-manager-print-test-page-button').addEventListener('click', () => {
+                this.start_print('print_test_page');
+            });
+            document.getElementById('extension-privacy-manager-print-preview-button').addEventListener('click', () => {
+                this.show_print_preview();
+            });
+            for(const name of ['start', 'end']){
+                for(let hour = 0; hour < 24; hour++){
+                    document.getElementById('extension-privacy-manager-print-quiet-' + name).add(new Option(String(hour).padStart(2, '0') + ':00', hour));
                 }
-                
+            }
+            document.getElementById('extension-privacy-manager-print-quiet').addEventListener('change', () => {
+                this.print_settings_changed = true;
+            });
+            document.getElementById('extension-privacy-manager-print-printer').addEventListener('change', () => {
+                this.print_settings_changed = true;
+                this.update_print_options();
             });
             
             
@@ -1346,10 +1392,9 @@
                     this.view.innerHTML = "";
                 }
 			}
-            catch(err){
-                console.log("Privacy manager addon: error in hide: ", err);
+            catch(e){
+                console.log("Privacy manager addon: error in hide(): ", e);
             }
-			
             
 		}
 
@@ -1367,12 +1412,13 @@
             window.API.postJson(
                 `/extensions/${this.id}/api/sculptor_init` //,{'init':1}
 
-            ).then((body) => {
+            ).then(async (body) => {
                 if(this.debug){
                     console.log("Data sculptor init response: ", body);
                 }
                 //thing_list.innerText = body['data'];
-                this.create_sculptor_thing_list(body['logs']);
+                const things_loaded = await this.things_loaded; // the names of things are needed first
+                this.create_sculptor_thing_list(body['logs'], things_loaded);
 
             }).catch((e) => {
                 //pre.innerText = e.toString();
@@ -1384,35 +1430,41 @@
 
 
 
+        // Returns the timestamp selected in the date dropdowns, or null if the date is incomplete or doesn't exist
         get_new_date() {
+            const parts = ['year','month','day','hour','minute','second','millis'].map((part) => {
+                return parseInt(document.getElementById('extension-privacy-manager-input-' + part).value, 10);
+            });
+            if(parts.some((part) => isNaN(part))){
+                return null;
+            }
+            const [year, month, day, hour, minute, second, millis] = parts;
+            
+            // Set year, month and day in one go. Setting them one by one can roll over into the next month.
             var fresh_date = new Date(0);
-            //console.log(fresh_date);
-            fresh_date.setFullYear(document.getElementById('extension-privacy-manager-input-year').value);
-            fresh_date.setMonth(document.getElementById('extension-privacy-manager-input-month').value);
-            fresh_date.setDate(document.getElementById('extension-privacy-manager-input-day').value);
-            fresh_date.setHours(document.getElementById('extension-privacy-manager-input-hour').value);
-            fresh_date.setMinutes(document.getElementById('extension-privacy-manager-input-minute').value);
-            fresh_date.setSeconds(document.getElementById('extension-privacy-manager-input-second').value);
-            fresh_date.setMilliseconds(document.getElementById('extension-privacy-manager-input-millis').value);
-
-            /*
-            console.log(document.getElementById('extension-privacy-manager-input-year').value);
-            console.log(document.getElementById('extension-privacy-manager-input-month').value);
-            console.log(document.getElementById('extension-privacy-manager-input-day').value);
-            console.log(document.getElementById('extension-privacy-manager-input-hour').value);
-            console.log(document.getElementById('extension-privacy-manager-input-minute').value);
-            console.log(document.getElementById('extension-privacy-manager-input-second').value);
-            console.log(document.getElementById('extension-privacy-manager-input-millis').value);
-        
-            console.log("new date stamp: " + fresh_date.valueOf() );
-            */
+            fresh_date.setFullYear(year, month, day);
+            fresh_date.setHours(hour, minute, second, millis);
+            
+            // Reject dates that don't exist, such as 31 February
+            if(fresh_date.getMonth() != month || fresh_date.getDate() != day){
+                return null;
+            }
             return fresh_date.valueOf();
         }
 
 
-        change_handler(action) {
-            const pre = document.getElementById('extension-privacy-manager-response-data');
+        show_sculptor_error(message) {
+            const message_el = document.getElementById('extension-privacy-manager-sculptor-delete-failed-message');
+            message_el.innerText = message;
+            message_el.style.display = 'block';
+            clearTimeout(this.sculptor_error_timeout);
+            this.sculptor_error_timeout = setTimeout(() => {
+                message_el.style.display = 'none';
+            }, 4000);
+        }
 
+
+        change_handler(action) {
             var input_change_value = document.getElementById('extension-privacy-manager-input-change-value').value;
             var updating_property_id = document.getElementById('extension-privacy-manager-input-change-property-id').value;
             var updating_data_type = document.getElementById('extension-privacy-manager-input-change-data-type').value;
@@ -1426,9 +1478,14 @@
 			console.log("new_date_stamp = " + new_date_stamp);
 			*/
 
+            if (new_date_stamp === null) {
+                this.show_sculptor_error("Please select a valid date");
+                return
+            }
+
             if (action == "create" && old_date_stamp == new_date_stamp) {
                 //console.log("Shouldn't make a new point at the same date as the old one.")
-                pre.innerText = "Please change the date of the new point.";
+                this.show_sculptor_error("Please change the date of the new point");
                 return
             }
 
@@ -1444,12 +1501,15 @@
             ).then((body) => {
                 //thing_list.innerText = body['data'];
                 //console.log(body);  
+                if(body['state'] != 'ok'){
+                    throw new Error(body['data']);
+                }
                 document.getElementById('extension-privacy-manager-input-change-old-epoch').value = new_date_stamp; // Move new timestamp into "old timestamp" role, in case the user wants to change it again immediately.
-                this.display_thing_data(updating_property_id, updating_data_type, body['data']);
+                this.load_thing_data(updating_property_id, updating_data_type, this.sculptor_view);
 
             }).catch((e) => {
-                console.log("Privacy manager: error in change handler");
-                pre.innerText = e.toString();
+                console.log("Privacy manager: error in change handler: ", e);
+                this.show_sculptor_error("Something went wrong");
             });
         }
 
@@ -1479,6 +1539,11 @@
             // In the future users could delete a selection
 
             const selected_point_date = document.getElementById('extension-privacy-manager-input-change-old-epoch').value;
+            if (selected_point_date == "") {
+                // Without a selected point there is no safe range to delete
+                this.show_sculptor_error("Please select a point first");
+                return
+            }
             if (action == "delete-point") {
                 var start_date_stamp = selected_point_date
                 var end_date_stamp = selected_point_date; //this.get_new_date(); // reconnect all the pieces from the dropdowns (and the hidden milliseconds value) into the new date
@@ -1515,24 +1580,120 @@
                 if(this.debug){
                     console.log("Delete response: ", body['data']);
                 }
+                if(body['state'] != 'ok'){
+                    throw new Error(body['data']);
+                }
 
+                // The selected point is gone, so hide its options until another point is selected
+                options_pane.style.display = 'none';
                 document.getElementById('extension-privacy-manager-input-change-old-epoch').value = "";
                 document.getElementById('extension-privacy-manager-input-change-value').value = "";
 
                 // Update the dataviz
-                this.display_thing_data(updating_property_id, updating_data_type, body['data']);
+                this.load_thing_data(updating_property_id, updating_data_type, this.sculptor_view);
 
             }).catch((e) => {
                 console.log("Privacy manager: error in deletion handler: ", e);
                 options_pane.style.opacity = 1;
-                document.getElementById('extension-privacy-manager-sculptor-delete-failed-message').style.display = 'block';
-                //pre.innerText = e.toString();
-                setTimeout(function(){
-                    document.getElementById('extension-privacy-manager-sculptor-delete-failed-message').style.display = 'none';
-                }, 4000);
+                this.show_sculptor_error("Something went wrong");
             });
 
         } // End of button delete point add listener
+
+
+
+
+        //
+        //  PRUNING
+        //
+
+        // Starts checking or pruning, and then keeps asking how it's going until it's done
+        prune(action, log_ids=[]) {
+            clearTimeout(this.prune_timeout);
+            window.API.postJson(
+                `/extensions/${this.id}/api/prune`, {
+                    'action': action,
+                    'log_ids': log_ids
+                }
+            ).then(async (body) => {
+                const things_loaded = await this.things_loaded; // the names of things are needed first
+                if(document.getElementById('extension-privacy-manager-prune-status') == null){return} // the page was closed
+                this.show_prune_state(body['prune'], body['message'], things_loaded);
+                if(body['prune'].busy){
+                    this.prune_timeout = setTimeout(() => {this.prune('state')}, 1000);
+                }
+            }).catch((e) => {
+                console.log("Privacy manager: error while pruning: ", e);
+                const status_el = document.getElementById('extension-privacy-manager-prune-status');
+                if(status_el != null && action != 'state'){
+                    status_el.innerText = 'Could not start. Please try again.';
+                }
+                else if(status_el != null && this.prune_busy){ // pruning continues on the controller, even if the connection is lost for a moment
+                    this.prune_timeout = setTimeout(() => {this.prune('state')}, 5000);
+                }
+            });
+        }
+
+
+        show_prune_state(state, problem, things_loaded) {
+            this.prune_busy = state.busy;
+            const status_el = document.getElementById('extension-privacy-manager-prune-status');
+            const logs_el = document.getElementById('extension-privacy-manager-prune-logs');
+            const percentage = Math.round(state.progress * 100) + '%';
+            if(state.busy == 'check'){
+                status_el.innerText = 'Looking at your data: ' + percentage;
+            }
+            else if(state.busy == 'prune'){
+                status_el.innerText = 'Pruning: ' + percentage + '. You can leave this page, it will continue.';
+            }
+            else{
+                status_el.innerText = problem || state.error || state.message;
+            }
+            document.getElementById('extension-privacy-manager-prune-check-button').disabled = Boolean(state.busy);
+            
+            // Show what pruning would do
+            this.prune_logs = state.busy ? null : state.logs;
+            logs_el.innerText = '';
+            if(this.prune_logs != null){
+                for(const log of this.prune_logs){
+                    log.title = this.get_log_title(log.id, log.name, things_loaded);
+                }
+                this.prune_logs.sort((a, b) => (b.before - b.after) - (a.before - a.after)); // largest effect first
+                for(const log of this.prune_logs){
+                    const label = document.createElement('label');
+                    label.className = 'extension-privacy-manager-print-row extension-privacy-manager-print-log';
+                    log.checkbox = document.createElement('input');
+                    log.checkbox.type = 'checkbox';
+                    log.checkbox.checked = log.data_type == 'metricsNumber'; // for something that is on or off more is lost, and Candle's own logs page can't show the averages
+                    const title_el = document.createElement('span');
+                    title_el.className = 'extension-privacy-manager-print-log-title';
+                    title_el.innerText = log.title + (log.data_type == 'metricsBoolean' ? ' (on/off)' : '');
+                    const effect_el = document.createElement('span');
+                    effect_el.innerText = log.before.toLocaleString() + ' \u2192 ' + log.after.toLocaleString() + ' points';
+                    label.append(log.checkbox, title_el, effect_el);
+                    logs_el.append(label);
+                }
+                if(this.prune_logs.length == 0 && !status_el.innerText){
+                    status_el.innerText = 'There is nothing to prune. No log has enough data from over a month ago.';
+                }
+            }
+            this.update_prune_total();
+        }
+
+
+        get_prune_selection() {
+            return (this.prune_logs || []).filter((log) => log.checkbox.checked);
+        }
+
+
+        update_prune_total() {
+            const has_logs = this.prune_logs != null && this.prune_logs.length > 0;
+            const selection = this.get_prune_selection();
+            document.getElementById('extension-privacy-manager-prune-result').style.display = has_logs ? 'block' : 'none';
+            document.getElementById('extension-privacy-manager-prune-button').disabled = selection.length == 0;
+            const removed = selection.reduce((total, log) => total + log.before - log.after, 0);
+            document.getElementById('extension-privacy-manager-prune-total').innerText = 'This removes ' + removed.toLocaleString() + ' data points.';
+        }
 
 
 
@@ -1641,6 +1802,8 @@
             if(this.debug){
                 console.log("scan_for_printer was called. Calling API for /printer_scan");
             }
+            const scan_result_el = document.getElementById('extension-privacy-manager-print-scan-result');
+            scan_result_el.style.display = 'none';
             document.getElementById('extension-privacy-manager-print-busy-scanning').style.display = 'block';
             document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'none';
             
@@ -1648,14 +1811,16 @@
                 `/extensions/${this.id}/api/printer_scan` //,{'init':1}
 
             ).then((body) => {
-                console.log(body);
+                if(body.found === false){
+                    scan_result_el.innerText = 'No PeriPage printer was found. Make sure it is turned on, close to the controller, and not connected to a phone. Then scan again.';
+                    scan_result_el.style.display = '';
+                }
                 if(body['persistent']['printer_mac'] != ""){
-                    console.log("printer mac: ", body['persistent']['printer_mac']);
                     document.getElementById('extension-privacy-manager-printer-list-name').innerText = body['persistent']['printer_name'];
                     document.getElementById('extension-privacy-manager-printer-list-mac').innerText = body['persistent']['printer_mac'];
                     document.getElementById('extension-privacy-manager-print-test-button').style.display = 'block';
                     document.getElementById('extension-privacy-manager-forget-printer-button').style.display = 'block';
-                    
+                    this.show_printer_state();
                 }
                 
                 
@@ -1669,6 +1834,8 @@
             }).catch((e) => {
                 //pre.innerText = e.toString();
                 console.log("Privacy manager: error in show function: ", e);
+                scan_result_el.innerText = 'The Bluetooth scan failed. Please try again.';
+                scan_result_el.style.display = '';
                 document.getElementById('extension-privacy-manager-print-busy-scanning').style.display = 'none';
                 document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'block';
             });
@@ -1694,222 +1861,814 @@
             }
         }
 
-        show_printer_state(scanning){
-            if(typeof scanning != 'undefined'){
-                // show still scanning
+        // Part of the page can be below the edge of the screen, and the bar with the print buttons shouldn't end up there
+        place_print_bar(){
+            const bar_el = document.getElementById('extension-privacy-manager-print-bar');
+            if(bar_el){
+                const hidden = this.view.getBoundingClientRect().bottom - window.innerHeight;
+                bar_el.style.bottom = Math.max(0, hidden / (this.view.currentCSSZoom || 1)) + 'px';
             }
+        }
+
+
+        // Loads everything on the print tab. Changes that haven't been saved yet are kept.
+        show_printer_state(){
+            const unsaved = this.print_settings_changed ? this.get_print_settings() : null;
             
-            window.API.postJson(
-                `/extensions/${this.id}/api/printer_init` //,{'init':1}
-
-            ).then((body) => {
-                //console.log(body);
-                if(body.scanning){
-                    document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'none';
+            Promise.all([
+                window.API.postJson(`/extensions/${this.id}/api/print_init`),
+                window.API.getLogs(),
+                window.API.getThings()
+            ]).then(([body, logs, things]) => {
+                if(body.state != 'ok'){
+                    throw new Error(body.message);
                 }
-                else{
-                    console.log("not currently scanning for a printer");
-                    document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'block';
-                }
-
+                this.print_info = body;
                 
-                // if still scanning is true, also call wait_for_printer_state again (and make sure the "still scanning" message is shown)
-                // if scanning is done, just remove the "still scanning" message
+                // Bluetooth printer
+                document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = body.scanning ? 'none' : 'block';
                 document.getElementById('extension-privacy-manager-printer-list-name').innerText = body['persistent']['printer_name'];
                 document.getElementById('extension-privacy-manager-printer-list-mac').innerText = body['persistent']['printer_mac'];
-                
-                if(body['persistent']['printer_mac'] != ""){
+                const has_peripage = body['persistent']['printer_mac'] != "";
+                document.getElementById('extension-privacy-manager-printer-list').style.display = has_peripage ? '' : 'none';
+                if(has_peripage){
                     document.getElementById('extension-privacy-manager-print-test-button').style.display = 'block';
                     document.getElementById('extension-privacy-manager-forget-printer-button').style.display = 'block';
-                    if(typeof body.printer_connected != 'undefined'){
-                        this.show_printer_connection_state(body.printer_connected);
-                    }
+                    this.show_printer_connection_state(body.printer_connected);
                 }
                 
-                // Clean slate - print everything
-                if( typeof body['persistent']['printer_log_name'] != 'undefined'){
-                    if(body['persistent']['printer_log_name'] != "None"){
-                        document.getElementById('extension-privacy-manager-selected-log-to-print').innerText = body['persistent']['printer_log_name'];
-                        //document.getElementById('extension-privacy-manager-clean-slate-container').style.display = 'block';
-                    }
+                // All printers
+                const selected_printer = unsaved ? unsaved.printer : body.print.printer;
+                const printer_dropdown = document.getElementById('extension-privacy-manager-print-printer');
+                printer_dropdown.innerHTML = '';
+                printer_dropdown.add(new Option('No printer selected', ''));
+                for(const printer of body.printers){
+                    const option = new Option(printer.title + (printer.raw ? ' (no driver, can not be used)' : ''), 'cups:' + printer.name);
+                    option.disabled = printer.raw;
+                    printer_dropdown.add(option);
                 }
-                
-                
-                
-                // Interval select correct option
-                if(typeof body['persistent']['printer_interval'] != 'undefined'){
-                    //console.log("body['printer_interval'] = " + body['persistent']['printer_interval']);
-                    var interval_dropdown = document.getElementById('extension-privacy-manager-printer-interval-dropdown');
-                    for (var i = 0; i < interval_dropdown.options.length; i++) {
-                        if( interval_dropdown.options[i].value === body['persistent']['printer_interval'] ){
-                            interval_dropdown.selectedIndex = i;
-                            break;
-                        }
-                    }
+                const peripage_option = new Option('PeriPage Bluetooth printer' + (has_peripage ? '' : ' (not set up yet)'), 'peripage');
+                printer_dropdown.add(peripage_option);
+                if(selected_printer.startsWith('cups:') && !body.printers.some((printer) => 'cups:' + printer.name == selected_printer)){
+                    printer_dropdown.add(new Option(selected_printer.substring(5) + ' (not found, is it turned on?)', selected_printer));
                 }
+                printer_dropdown.value = selected_printer;
                 
-                // Rotation set correct option
-                if(typeof body['persistent']['printer_rotation'] != 'undefined'){
-                    //console.log("body['printer_rotation'] = " + body['persistent']['printer_rotation']);
-                    var rotation_dropdown = document.getElementById('extension-privacy-manager-printer-rotation-dropdown');
-                    for (var i = 0; i < rotation_dropdown.options.length; i++) {
-                        //console.log(rotation_dropdown.options[i].value + " =?= " + body['persistent']['printer_rotation']);
-                        if( parseInt(rotation_dropdown.options[i].value) === parseInt(body['persistent']['printer_rotation']) ){
-                            //console.log("correct rotation spotted");
-                            rotation_dropdown.selectedIndex = i;
-                            break;
-                        }
-                    }
+                // Quiet hours
+                const quiet = unsaved ? unsaved.quiet : body.print.quiet;
+                document.getElementById('extension-privacy-manager-print-quiet-enabled').checked = quiet.enabled;
+                document.getElementById('extension-privacy-manager-print-quiet-start').value = quiet.start;
+                document.getElementById('extension-privacy-manager-print-quiet-end').value = quiet.end;
+                
+                // Logs. The names and units come from the things, and the backend knows what kind of data was recorded.
+                const saved = unsaved ? unsaved.logs : body.print.print_logs;
+                const details = {};
+                for(const log of body.logs){
+                    details[log.id] = log;
                 }
-                
-                
-                
-                //document.getElementById('extension-privacy-manager-printer-interval-dropdown');
-                
-                var log_to_print_dropdown = document.createElement("select"); 
-                log_to_print_dropdown.setAttribute("id", "extension-privacy-manager-log-to-print");
-                log_to_print_dropdown.setAttribute("class", "localization-select");
-                
-                // Add "none" option
-                log_to_print_dropdown.options[log_to_print_dropdown.options.length] = new Option("None", "none");
-                
-                
-                const logs_list = body['logs'];
-                
-                for (var key in logs_list) {
-                    //console.log(key);
-                    //console.log("logs list: ", logs_list[key]);
-                    var dataline = JSON.parse(logs_list[key]['name']);
-                    //console.log(Object.keys(dataline));
-
-                    //var this_object = this;
-                    //console.log(this_object);
-
-                    //var node = document.createElement("LI"); // Create a <li> node
-                    //node.setAttribute("data-property-id", logs_list[key]['id']);
-                    //node.setAttribute("data-data-type", logs_list[key]['data_type']);
-                    //var human_readable_thing_title = dataline['thing'];
-                    //var human_readable_property_title = dataline['property'];
-                    const nice_title = this.get_thing_and_property_string(dataline['thing'], dataline['property']);
-                    
-                    
-                    var new_option = new Option(nice_title,logs_list[key]['id']);
-                    if(typeof body['persistent']['printer_log'] != 'undefined'){
-                        if( body['persistent']['printer_log'] == logs_list[key]['id'] ){
-                            //console.log("setting selected log: " + logs_list[key]['id']);
-                            new_option.selected = true;
-                        }
-                    }
-                    
-                        
-                    log_to_print_dropdown.options[log_to_print_dropdown.options.length] = new_option;
-                    
-                    //var textnode = document.createTextNode(human_readable_thing_title + ' - ' + dataline['property']); // Create a text node
-                    //node.onclick = function() {
-                    //    this_object.thing_list_click(this)
-                    //};
-                    //node.appendChild(textnode);
-                    //thing_list.appendChild(node);
+                const things_by_id = {};
+                for(const thing of Object.values(things)){
+                    things_by_id[thing.href.substr(thing.href.lastIndexOf('/') + 1)] = thing;
                 }
+                this.update_thing_titles(things);
+                this.update_log_titles(logs);
+                this.print_logs = [];
+                for(const log of logs){
+                    const id = String(log.id);
+                    if(typeof details[id] == 'undefined' || typeof log.property == 'undefined'){
+                        continue;
+                    }
+                    const thing = things_by_id[log.thing];
+                    const property = thing && thing.properties ? thing.properties[log.property] : null;
+                    this.print_logs.push({
+                        'id': id,
+                        'title': this.log_titles[id],
+                        'unit': this.get_short_unit(property ? property.unit : ''),
+                        'max_age': details[id].max_age,
+                        'data_type': details[id].data_type,
+                        'settings': saved[id]
+                    });
+                }
+                this.print_logs.sort((a, b) => (b.settings ? 1 : 0) - (a.settings ? 1 : 0) || a.title.localeCompare(b.title));
+                this.generate_print_logs_list();
+                this.show_print_status(body.print);
                 
-                
-                /*
-				for( var log in body['logs'] ){
-                    console.log(log);
-                    console.log(body['logs'][log]);
-                    console.log(body['logs'][log]['name']);
-                    let log_details = JSON.parse(body['logs'][log]['name']);
-					log_to_print_dropdown.options[property_dropdown.options.length] = new Option("value", "log name");
-				}
-                */
-                //console.log( document.getElementById('extension-privacy-manager-printer-log-dropdown-container') );
-                document.getElementById('extension-privacy-manager-printer-log-dropdown-container').innerHTML = "";
-                document.getElementById('extension-privacy-manager-printer-log-dropdown-container').append(log_to_print_dropdown);
-                
-                
-
             }).catch((e) => {
-                //pre.innerText = e.toString();
                 console.log("Privacy manager: error in show_printer_state function", e);
+                const list_el = document.getElementById('extension-privacy-manager-print-logs');
+                if(list_el){
+                    list_el.innerText = 'Could not load the logs. ' + (e && e.message ? e.message : '');
+                }
             });
         }
 
 
-
-        get_thing_and_property_string(human_readable_thing_title, human_readable_property_title){
-            
-            if (human_readable_thing_title in this.thing_title_lookup_table) {
-                
-                // try to upgrade the property title
-                try{
-                    human_readable_property_title = this.thing_title_lookup_table[human_readable_thing_title].properties[ human_readable_property_title ];
-                }
-                catch(e){
-                    console.log("error looking up nice property name: ", e);
-                }
-                
-                // Upgrade thing title and append property title
-                human_readable_thing_title = this.thing_title_lookup_table[human_readable_thing_title].title + ' - ' + human_readable_property_title;
-            }
-            //console.log("original title after lookup: ", human_readable_thing_title);
-            return human_readable_thing_title;
-            //console.log(human_readable_thing_title);
+        get_short_unit(unit){
+            const units = {'degree celsius':'\u00b0C', 'degree fahrenheit':'\u00b0F', 'percent':'%', 'watt':'W', 'volt':'V', 'ampere':'A', 'hertz':'Hz', 'hectopascal':'hPa', 'lux':'lx', 'kelvin':'K'};
+            return units[String(unit || '').toLowerCase()] || unit || '';
         }
 
 
-        // Save print settings
-        set_print(){
-            //console.log('in set_print');
+        generate_print_logs_list(){
+            const list_el = document.getElementById('extension-privacy-manager-print-logs');
+            list_el.innerText = this.print_logs.length ? '' : 'Nothing is being logged at the moment.';
             
-            const selected_log_element = document.getElementById("extension-privacy-manager-log-to-print");
-            var printer_log = selected_log_element.options[selected_log_element.selectedIndex].value;
-            var printer_log_name = selected_log_element.options[selected_log_element.selectedIndex].text;
+            const intervals = {
+                'none': 'Do not print',
+                '15min': 'Every 15 minutes',
+                '1h': 'Every hour',
+                '2h': 'Every 2 hours',
+                '4h': 'Every 4 hours',
+                '6h': 'Every 6 hours',
+                '12h': 'Every 12 hours',
+                '1d': 'Every day',
+                '2d': 'Every 2 days',
+                '1w': 'Every week',
+                '2w': 'Every 2 weeks',
+                '1m': 'Every month'
+            };
             
-            const selected_log_interval_element = document.getElementById("extension-privacy-manager-printer-interval-dropdown");
-            var printer_interval = selected_log_interval_element.options[selected_log_interval_element.selectedIndex].value;
+            const make_dropdown = (name, label, options, value) => {
+                const select = document.createElement('select');
+                select.className = 'localization-select';
+                select.dataset.setting = name;
+                select.setAttribute('aria-label', label);
+                for(const [key, text] of options){
+                    select.add(new Option(text, key));
+                }
+                select.value = value;
+                return select;
+            };
+            const make_label = (text, element, text_first) => {
+                const label = document.createElement('label');
+                const span = document.createElement('span');
+                span.innerText = text;
+                label.append(...(text_first ? [span, element] : [element, span]));
+                return label;
+            };
+            const make_checkbox = (name, checked) => {
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.dataset.setting = name;
+                checkbox.checked = checked;
+                return checkbox;
+            };
             
-            const selected_rotation_element = document.getElementById("extension-privacy-manager-printer-rotation-dropdown");
-            var printer_rotation = selected_rotation_element.options[selected_rotation_element.selectedIndex].value;
-            
-            document.getElementById('extension-privacy-manager-print-settings-saved').style.display = 'block';
-            
-            window.API.postJson(
-                `/extensions/${this.id}/api/printer_set`,{'printer_log':printer_log, 'printer_interval':printer_interval, 'printer_log_name':printer_log_name, 'printer_rotation':printer_rotation}
+            for(const log of this.print_logs){
+                const settings = log.settings || {'interval':'none', 'delete':true, 'sections':0, 'orientation':'auto', 'share':true};
+                const log_el = document.createElement('div');
+                log_el.className = 'extension-privacy-manager-print-log';
+                
+                const row_el = document.createElement('div');
+                row_el.className = 'extension-privacy-manager-print-row';
+                const title_el = document.createElement('span');
+                title_el.className = 'extension-privacy-manager-print-log-title';
+                title_el.innerText = log.title;
+                const interval_el = make_dropdown('interval', 'How often to print ' + log.title, Object.entries(intervals), settings.interval);
+                row_el.append(title_el, interval_el);
+                log_el.append(row_el);
+                
+                if(log.data_type == 'metricsOther'){ // text can't be shown as a graph
+                    interval_el.disabled = true;
+                    interval_el.value = 'none';
+                    interval_el.title = 'This log contains text, which can not be printed as a graph';
+                }
+                
+                const options_el = document.createElement('div');
+                options_el.className = 'extension-privacy-manager-print-options';
+                const sections = [['0', 'Automatic']];
+                for(let i = 1; i <= 8; i++){
+                    sections.push([String(i), String(i)]);
+                }
+                const share_label = make_label('May share a page with other logs to save paper', make_checkbox('share', settings.share));
+                share_label.dataset.role = 'share';
+                const icon_el = document.createElement('span');
+                icon_el.dataset.role = 'icon';
+                options_el.append(
+                    icon_el,
+                    make_label('Graphs per print', make_dropdown('sections', 'Graphs per print', sections, String(settings.sections)), true),
+                    make_label('Page', make_dropdown('orientation', 'Page orientation', [['auto', 'Automatic'], ['landscape', 'Landscape'], ['portrait', 'Portrait']], settings.orientation), true),
+                    make_label('Erase the digital data that was printed', make_checkbox('delete', settings.delete)),
+                    share_label
+                );
+                const note_el = document.createElement('p');
+                note_el.dataset.role = 'note';
+                const warning_el = document.createElement('p');
+                warning_el.className = 'extension-privacy-manager-print-warning';
+                log_el.append(options_el, note_el, warning_el);
+                
+                log_el.addEventListener('change', () => {
+                    this.print_settings_changed = true;
+                    this.update_print_options();
+                });
+                log.element = log_el;
+                list_el.append(log_el);
+            }
+            this.update_print_options();
+        }
 
-            ).then((body) => {
-                //console.log(body);
-                
-                document.getElementById('extension-privacy-manager-printer-list-name').innerText = body['persistent']['printer_name'];
-                document.getElementById('extension-privacy-manager-printer-list-mac').innerText = body['persistent']['printer_mac'];
-                
-                //thing_list.innerText = body['data'];
-                //this.create_sculptor_thing_list(body['logs']);
-                //this.create_printer_ui(body, true);
-                //document.getElementById('extension-privacy-manager-print-busy-scanning').style.display = 'none';
-                //document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'block';
-                
+
+        // The settings as they are currently shown on the page
+        get_print_settings(){
+            const logs = {};
+            for(const log of this.print_logs || []){
+                const get = (name) => log.element.querySelector('[data-setting="' + name + '"]');
+                if(get('interval').value != 'none'){
+                    logs[log.id] = {
+                        'interval': get('interval').value,
+                        'delete': get('delete').checked,
+                        'sections': Number(get('sections').value),
+                        'orientation': get('orientation').value,
+                        'share': get('share').checked,
+                        'title': log.title,
+                        'unit': log.unit
+                    };
+                }
+            }
+            const quiet = {
+                'enabled': document.getElementById('extension-privacy-manager-print-quiet-enabled').checked,
+                'start': Number(document.getElementById('extension-privacy-manager-print-quiet-start').value),
+                'end': Number(document.getElementById('extension-privacy-manager-print-quiet-end').value)
+            };
+            return {'printer': document.getElementById('extension-privacy-manager-print-printer').value, 'logs': logs, 'quiet': quiet};
+        }
+
+
+        // Shows only the options that matter, and explains their effect
+        update_print_options(){
+            if(!this.print_info){
+                return; // still loading
+            }
+            const current = this.get_print_settings();
+            const on_pages = current.printer != 'peripage';
+            document.getElementById('extension-privacy-manager-print-bluetooth').style.display = on_pages ? 'none' : '';
+            const groups = {};
+            
+            for(const log of this.print_logs || []){
+                const settings = current.logs[log.id];
+                const role = (name) => log.element.querySelector('[data-role="' + name + '"]');
+                const warning_el = log.element.querySelector('.extension-privacy-manager-print-warning');
+                log.element.querySelector('.extension-privacy-manager-print-options').style.display = settings ? '' : 'none';
+                role('note').innerText = '';
+                warning_el.innerText = '';
+                if(settings){
+                    const sections = settings.sections || this.print_info.auto_sections[settings.interval];
+                    const orientation = settings.orientation == 'auto' ? (sections > 4 ? 'portrait' : 'landscape') : settings.orientation;
+                    role('icon').innerHTML = this.get_print_icon(sections, orientation);
+                    role('share').style.display = on_pages ? '' : 'none';
+                    
+                    const saved = this.print_info.print.print_logs[log.id];
+                    if(saved && saved.interval == settings.interval && this.print_info.print.printer){
+                        role('note').innerText = 'Next print: ' + new Date(saved.next_print * 1000).toLocaleString([], {'weekday':'short', 'day':'numeric', 'month':'short', 'hour':'2-digit', 'minute':'2-digit'})
+                            + (saved.last_print ? '. Last print: ' + new Date(saved.last_print * 1000).toLocaleString([], {'weekday':'short', 'day':'numeric', 'month':'short', 'hour':'2-digit', 'minute':'2-digit'}) : '');
+                    }
+                    if(saved && saved.error){
+                        warning_el.innerText = 'The last print failed, so its data was kept. ' + saved.error;
+                    }
+                    else if(log.max_age > 0 && log.max_age < this.print_info.intervals[settings.interval] * 60000){
+                        warning_el.innerText = 'The controller only keeps the last ' + Math.round(log.max_age / 8640000) / 10 + ' days of this log, so part of the data will be gone before it is printed. Print it more often to avoid that.';
+                    }
+                    
+                    const key = settings.share ? settings.interval + orientation : log.id;
+                    groups[key] = groups[key] || {'interval':settings.interval, 'limit':this.print_info.rows_per_page[orientation], 'counts':[]};
+                    groups[key].counts.push(sections);
+                }
+                warning_el.style.display = warning_el.innerText ? '' : 'none';
+            }
+            
+            // How much paper will this use? This divides the graphs over pages in the same way as the backend.
+            let pages_per_day = 0;
+            for(const group of Object.values(groups)){
+                let pages = 1;
+                let used = 0;
+                for(const count of group.counts){
+                    if(used + count > group.limit && used > 0){
+                        pages++;
+                        used = 0;
+                    }
+                    used += count;
+                }
+                pages_per_day += pages * 1440 / this.print_info.intervals[group.interval];
+            }
+            const paper_el = document.getElementById('extension-privacy-manager-print-paper');
+            paper_el.innerText = '';
+            paper_el.className = '';
+            if(on_pages && pages_per_day > 0){
+                const round = (number) => number < 10 ? Math.round(number * 10) / 10 : Math.round(number);
+                paper_el.innerText = 'This uses up to about ' + (pages_per_day >= 1 ? round(pages_per_day) + ' sheets of paper per day.' : round(pages_per_day * 30) + ' sheets of paper per month.');
+                if(pages_per_day > 12){
+                    paper_el.innerText += ' To save paper, print less often with more graphs per print. For example, every 2 hours with 8 graphs shows the same detail as every 15 minutes, on an eighth of the paper.';
+                    paper_el.className = 'extension-privacy-manager-print-warning';
+                }
+            }
+            
+            const printer = this.print_info.printers.find((item) => 'cups:' + item.name == current.printer);
+            let note = '';
+            if(current.printer == ''){
+                note = 'Nothing will be printed or deleted until you select a printer.';
+            }
+            else if(!on_pages && !this.print_info['persistent']['printer_mac']){
+                note = 'Set up the Bluetooth printer below before you save.';
+            }
+            else if(!printer || !printer.confirms){
+                note = 'This printer can not confirm that the paper really came out. If it runs out of paper, data may be deleted without being printed.';
+            }
+            else{
+                note = 'Data is only deleted after this printer confirms that the print is done.';
+            }
+            if(current.printer != ''){
+                note += ' Scheduled prints stay in the printer until someone picks them up, so place it somewhere private.';
+            }
+            document.getElementById('extension-privacy-manager-print-printer-note').innerText = note;
+        }
+
+
+        // A tiny drawing of the page
+        get_print_icon(sections, orientation){
+            const width = orientation == 'landscape' ? 44 : 32;
+            const height = orientation == 'landscape' ? 32 : 44;
+            const x = (48 - width) / 2;
+            const y = (48 - height) / 2;
+            const row = (height - 6) / sections;
+            let svg = `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="2" fill="white"/>`;
+            for(let i = 0; i < sections; i++){
+                const middle = y + 3 + row * (i + 0.5);
+                const swing = Math.min(5, row * 0.35);
+                const step = (width - 8) / 4;
+                svg += `<path d="M${x + 4} ${middle + swing} l${step} ${-2 * swing} l${step} ${1.5 * swing} l${step} ${-swing} l${step} ${swing}" fill="none" stroke="#333" stroke-width="1.2"/>`;
+            }
+            return svg + '</svg>';
+        }
+
+
+        set_print(){
+            const error_el = document.getElementById('extension-privacy-manager-print-settings-saved-error');
+            if(!this.print_info){
+                return; // still loading. Saving now would erase the settings.
+            }
+            if(this.get_print_settings().printer == 'peripage' && !this.print_info['persistent']['printer_mac']){
+                error_el.innerText = 'The settings were not saved. First do a Bluetooth scan to find the PeriPage printer.';
+                error_el.style.display = 'block';
+                return;
+            }
+            window.API.postJson(`/extensions/${this.id}/api/print_settings`, this.get_print_settings()).then((body) => {
+                if(body.state != 'ok'){
+                    throw new Error(body.message);
+                }
+                this.print_settings_changed = false;
+                this.print_info.print = body.print;
+                this.update_print_options();
+                this.show_print_status(body.print);
+                error_el.style.display = 'none';
                 document.getElementById('extension-privacy-manager-print-settings-saved').style.display = 'block';
                 setTimeout(() => {
-                    document.getElementById('extension-privacy-manager-print-settings-saved').style.display = 'none';
+                    const saved_el = document.getElementById('extension-privacy-manager-print-settings-saved');
+                    if(saved_el){
+                        saved_el.style.display = 'none';
+                    }
                 }, 2000);
-
             }).catch((e) => {
-                //pre.innerText = e.toString();
                 console.log("Privacy manager: error while saving print settings: ", e);
-                //document.getElementById('extension-privacy-manager-print-busy-scanning').style.display = 'none';
-                //document.getElementById('extension-privacy-manager-start-bluetooth-scan-button').style.display = 'block';
-                
-                document.getElementById('extension-privacy-manager-print-settings-saved-error').style.display = 'block';
-                setTimeout(() => {
-                    document.getElementById('extension-privacy-manager-print-settings-saved-error').style.display = 'none';
-                }, 3000);
+                error_el.innerText = 'The settings were not saved. ' + (e && e.message ? e.message : '');
+                error_el.style.display = 'block';
             });
+        }
+
+
+        show_print_preview(){
+            const preview_el = document.getElementById('extension-privacy-manager-print-preview');
+            if(!this.print_info){
+                return; // still loading
+            }
+            const settings = this.get_print_settings();
+            if(Object.keys(settings.logs).length == 0){
+                preview_el.innerText = 'First select how frequently a log should be printed.';
+                return;
+            }
+            preview_el.innerText = 'Creating the preview...';
+            window.API.postJson(`/extensions/${this.id}/api/print_preview`, settings).then((body) => {
+                if(body.state != 'ok'){
+                    throw new Error(body.message);
+                }
+                preview_el.innerText = '';
+                const text_el = document.createElement('p');
+                text_el.innerText = 'This is what the most recent scheduled print would have looked like. Nothing was printed or deleted.';
+                if(body.total > body.images.length){
+                    text_el.innerText += ' Only the first ' + body.images.length + ' of ' + body.total + ' are shown.';
+                }
+                if(body.empty.length){
+                    text_el.innerText += ' No data in that period: ' + body.empty.join(', ') + '.';
+                }
+                preview_el.append(text_el);
+                for(const data of body.images){
+                    const image = document.createElement('img');
+                    image.src = 'data:image/png;base64,' + data;
+                    image.alt = 'Preview of a printed page';
+                    preview_el.append(image);
+                }
+            }).catch((e) => {
+                preview_el.innerText = 'Could not create the preview. ' + (e && e.message ? e.message : '');
+            });
+        }
+
+
+        print_now(){
+            if(this.print_settings_changed){
+                alert("You have changed the print settings. Save them first.");
+                return;
+            }
+            const saved = Object.values(this.print_info ? this.print_info.print.print_logs : {});
+            const deleted = saved.filter((settings) => settings.delete).map((settings) => settings.title);
+            if(confirm("This prints everything the selected logs have collected since their previous print." + (deleted.length ? " Afterwards, the printed data of these logs is deleted:\n\n" + deleted.join("\n") : " No data is deleted."))){
+                this.start_print('print_now');
+            }
+        }
+
+
+        start_print(command){
+            if(this.print_settings_changed){
+                alert("You have changed the print settings. Save them first.");
+                return;
+            }
+            window.API.postJson(`/extensions/${this.id}/api/${command}`).then((body) => {
+                if(body.state != 'ok'){
+                    alert(body.message);
+                }
+                else{
+                    this.show_print_status(body.print);
+                }
+            }).catch((e) => {
+                console.log("Privacy manager: error while starting print: ", e);
+                alert("Error: could not connect to the controller");
+            });
+        }
+
+
+        // PRINT A PERIOD OF A SINGLE LOG
+        
+        open_print_period(){
+            const get = (name) => document.getElementById('extension-privacy-manager-print-period-' + name);
+            const log = (this.sculptor_logs || []).find((item) => this.sculptor_log && String(item.id) == this.sculptor_log.id);
+            if(!log){
+                return;
+            }
+            this.period_log = {'id': this.sculptor_log.id, 'data_type': this.sculptor_log.data_type, 'title': log.nice_name, 'unit': ''};
+            this.period_printing = false;
             
+            // Start with the period that is visible, in whole minutes
+            const to_text = (time) => {
+                const date = new Date(time);
+                return new Date(time - date.getTimezoneOffset() * 60000).toISOString().substring(0, 16);
+            };
+            const start = Math.max(this.sculptor_view[0], this.min_time.getTime());
+            const end = Math.min(this.sculptor_view[1], this.max_time.getTime());
+            get('start').value = to_text(start);
+            get('end').value = to_text(end + 60000);
+            
+            get('log').innerText = log.nice_name;
+            get('sheets').value = '1';
+            get('orientation').value = 'landscape';
+            get('graphs').innerHTML = '';
+            get('delete').checked = false; // must always be a deliberate choice
+            get('status').innerText = '';
+            document.getElementById('extension-privacy-manager-print-period').style.display = 'flex';
+            get('window').focus();
+            
+            // Which printer is used, and in which unit was this measured?
+            this.period_printer = null;
+            const period_log = this.period_log;
+            const description = JSON.parse(log.name);
+            Promise.all([
+                window.API.postJson(`/extensions/${this.id}/api/print_state`),
+                window.API.getThings().catch(() => [])
+            ]).then(([body, things]) => {
+                if(period_log != this.period_log){return}
+                if(body.state != 'ok'){
+                    throw new Error(body.message);
+                }
+                const thing = Object.values(things).find((item) => item.href.substr(item.href.lastIndexOf('/') + 1) == description.thing);
+                const property = thing && thing.properties ? thing.properties[description.property] : null;
+                period_log.unit = this.get_short_unit(property ? property.unit : '');
+                this.period_printer = body.print.printer;
+                this.update_print_period();
+            }).catch((e) => {
+                if(period_log != this.period_log){return}
+                console.log("Privacy manager: error while opening print period: ", e);
+                get('note').innerText = 'Could not connect to the controller. Please close this and try again.';
+            });
+            get('note').innerText = 'Creating the preview...';
+            get('preview').innerHTML = '';
+            get('print').disabled = true;
+        }
+
+
+        close_print_period(){
+            document.getElementById('extension-privacy-manager-print-period').style.display = 'none';
+            document.getElementById('extension-privacy-manager-print-period-preview').innerHTML = '';
+            clearTimeout(this.period_timeout);
+            this.period_log = null;
+            document.getElementById('extension-privacy-manager-print-period-open').focus();
+        }
+
+
+        // Shows a new preview. Printing is only possible once the preview shows what will be printed.
+        update_print_period(){
+            const get = (name) => document.getElementById('extension-privacy-manager-print-period-' + name);
+            if(!this.period_log || this.period_printer === null){
+                return; // closed, or still loading
+            }
+            const log = this.period_log;
+            const on_roll = this.period_printer == 'peripage';
+            get('sheets-label').style.display = on_roll ? 'none' : '';
+            get('graphs-label').innerText = on_roll ? 'Graphs' : 'Graphs per sheet';
+            
+            // Portrait has room for more graphs
+            const most = get('orientation').value == 'portrait' ? 12 : 8;
+            const graphs = Math.min(most, parseInt(get('graphs').value || 4));
+            get('graphs').innerHTML = '';
+            for(let i = 1; i <= most; i++){
+                get('graphs').add(new Option(i, i));
+            }
+            get('graphs').value = String(graphs);
+            
+            get('print').disabled = true;
+            this.period_settings = null;
+            const start = new Date(get('start').value).getTime();
+            const end = new Date(get('end').value).getTime();
+            clearTimeout(this.period_timeout);
+            if(isNaN(start) || isNaN(end)){
+                get('note').innerText = 'Please select a valid start and end.';
+                get('preview').innerHTML = '';
+                return;
+            }
+            const settings = {
+                'log_id': log.id,
+                'title': log.title,
+                'unit': log.unit,
+                'start': start,
+                'end': end,
+                'sheets': on_roll ? 1 : parseInt(get('sheets').value),
+                'graphs': graphs,
+                'orientation': get('orientation').value,
+                'delete': get('delete').checked
+            };
+            this.period_request = (this.period_request || 0) + 1; // if something is changed in the meantime, then the response is ignored
+            const request = this.period_request;
+            get('note').innerText = 'Creating the preview...';
+            this.period_timeout = setTimeout(() => {
+                window.API.postJson(`/extensions/${this.id}/api/print_period_preview`, settings).then((body) => {
+                    if(request != this.period_request || log != this.period_log){return}
+                    if(body.state != 'ok'){
+                        throw new Error(body.message);
+                    }
+                    let note = body.points.toLocaleString() + (body.points == 1 ? ' measurement' : ' measurements');
+                    if(!on_roll){
+                        note += ' on ' + body.total + (body.total == 1 ? ' sheet' : ' sheets') + ' of paper.';
+                    }
+                    else{
+                        note += '.';
+                    }
+                    if(body.total > body.images.length){
+                        note += ' Only the first ' + body.images.length + ' sheets are shown here.';
+                    }
+                    if(this.period_printer == ''){
+                        note += ' To print this, first select a printer under Print, and save the settings.';
+                    }
+                    else{
+                        note += ' Printer: ' + (on_roll ? 'PeriPage' : this.period_printer.replace('cups:', '').replaceAll('_', ' ')) + '.';
+                    }
+                    get('note').innerText = note;
+                    get('preview').innerHTML = '';
+                    for(const data of body.images){
+                        const image = document.createElement('img');
+                        image.src = 'data:image/png;base64,' + data;
+                        image.alt = 'Preview of a printed page';
+                        get('preview').append(image);
+                    }
+                    this.period_settings = settings;
+                    get('print').disabled = this.period_printer == '' || this.period_printing;
+                }).catch((e) => {
+                    if(request != this.period_request || log != this.period_log){return}
+                    get('note').innerText = 'Could not create the preview. ' + (e && e.message ? e.message : '');
+                    get('preview').innerHTML = '';
+                });
+            }, 500);
+        }
+
+
+        print_period(){
+            const settings = this.period_settings;
+            if(!settings || this.period_printing){
+                return;
+            }
+            if(settings.delete){
+                const options = {'day':'numeric', 'month':'short', 'year':'numeric', 'hour':'2-digit', 'minute':'2-digit'};
+                if(!confirm("After printing, all data of " + settings.title + " between " + new Date(settings.start).toLocaleString([], options) + " and " + new Date(settings.end).toLocaleString([], options) + " is erased from the controller. This can not be undone.")){
+                    return;
+                }
+            }
+            const status_el = document.getElementById('extension-privacy-manager-print-period-status');
+            const print_button = document.getElementById('extension-privacy-manager-print-period-print');
+            print_button.disabled = true;
+            window.API.postJson(`/extensions/${this.id}/api/print_period`, settings).then((body) => {
+                if(body.state != 'ok'){
+                    status_el.innerText = body.message;
+                    print_button.disabled = this.period_settings == null;
+                    return;
+                }
+                this.period_printing = true;
+                this.show_print_status(body.print);
+            }).catch((e) => {
+                console.log("Privacy manager: error while printing a period: ", e);
+                status_el.innerText = 'Could not connect to the controller.';
+                print_button.disabled = this.period_settings == null;
+            });
+        }
+
+
+        // Shows how the print of a period is going, and what is left of the log once that data was erased
+        show_print_period_status(state){
+            if(!this.period_printing){
+                return;
+            }
+            document.getElementById('extension-privacy-manager-print-period-status').innerText = state.busy ? 'Printing...' : state.message;
+            if(!state.busy){
+                this.period_printing = false;
+                document.getElementById('extension-privacy-manager-print-period-print').disabled = this.period_settings == null || this.period_printer == '';
+                if(state.message.includes('erased') && this.sculptor_log){
+                    document.getElementById('extension-privacy-manager-thing-options').style.display = 'none';
+                    document.getElementById('extension-privacy-manager-print-period-print').disabled = true; // there is nothing left to print
+                    this.period_settings = null;
+                    this.load_thing_data(this.sculptor_log.id, this.sculptor_log.data_type, this.sculptor_view);
+                }
+            }
+        }
+
+
+        // Shows when the next scheduled print will start. This counts down for as long as the page is open.
+        show_next_print(state){
+            clearTimeout(this.next_print_timeout);
+            const next_el = document.getElementById('extension-privacy-manager-print-next');
+            if(!next_el){
+                return; // another page was opened
+            }
+            const next = state.next;
+            next_el.style.display = next && !state.busy ? '' : 'none';
+            if(!next || state.busy){
+                return;
+            }
+            const minutes = Math.ceil((next.time * 1000 - Date.now()) / 60000);
+            const date = new Date(next.time * 1000);
+            const time = date.toLocaleTimeString([], {'hour':'2-digit', 'minute':'2-digit'});
+            const plural = (amount, word) => amount + ' ' + word + (amount == 1 ? '' : 's');
+            let text = 'The next print will start ';
+            if(minutes < 1){
+                text += 'any moment now';
+            }
+            else if(minutes < 60){
+                text += 'in ' + plural(minutes, 'minute') + ', at ' + time;
+            }
+            else if(minutes < 1440){
+                text += 'in ' + plural(Math.floor(minutes / 60), 'hour') + (minutes % 60 ? ' and ' + plural(minutes % 60, 'minute') : '') + ', at ' + time;
+            }
+            else{
+                text += 'on ' + date.toLocaleDateString([], {'weekday':'long', 'day':'numeric', 'month':'long'}) + ' at ' + time;
+            }
+            text += ': ' + plural(next.logs, 'log') + ', about ' + (state.printer == 'peripage' ? plural(next.graphs, 'graph') + ' on a roll of paper' : plural(next.pages, 'page')) + '.';
+            next_el.innerText = text;
+            
+            this.next_print_timeout = setTimeout(() => {
+                if(minutes >= 1){
+                    this.show_next_print(state);
+                    return;
+                }
+                window.API.postJson(`/extensions/${this.id}/api/print_state`).then((body) => {
+                    this.show_print_status(body.print);
+                }).catch((e) => {
+                    console.log("Privacy manager: could not get print state: ", e);
+                });
+            }, 15000);
+        }
+
+
+        // Follows the progress for as long as something is being printed
+        show_print_status(state){
+            const status_el = document.getElementById('extension-privacy-manager-print-status');
+            if(!status_el){
+                return; // another page was opened
+            }
+            status_el.innerText = state.busy ? 'Printing...' : state.message;
+            this.show_print_period_status(state);
+            this.show_next_print(state);
+            const was_busy = this.print_busy;
+            this.print_busy = state.busy;
+            clearTimeout(this.print_status_timeout);
+            if(state.busy){
+                this.print_status_timeout = setTimeout(() => {
+                    window.API.postJson(`/extensions/${this.id}/api/print_state`).then((body) => {
+                        this.show_print_status(body.print);
+                    }).catch((e) => {
+                        console.log("Privacy manager: could not get print state: ", e);
+                    });
+                }, 3000);
+            }
+            else if(was_busy && this.print_info){
+                this.print_info.print = state;
+                this.update_print_options();
+            }
         }
 
 
 
+        // NAMES OF LOGS
+        
+        // Remembers the titles of all things and their properties
+        update_thing_titles(things){
+            this.thing_title_lookup_table = {}; // forget about things that have since been removed
+            for(const thing of Object.values(things)){
+                const properties = {};
+                for(const property_id in thing.properties){
+                    properties[property_id] = thing.properties[property_id].title;
+                }
+                this.thing_title_lookup_table[thing.href.substr(thing.href.lastIndexOf('/') + 1)] = {'title': thing.title, 'properties': properties};
+            }
+        }
 
+
+        // Turns the technical name of a property into something readable. This is only used if Candle doesn't know its title (anymore).
+        // For example: z2m-0xa4c138b4793c8e79-soil_moisture, or property-Endpoint1-TemperatureMeasurement-MeasuredValue
+        get_readable_property(property_id, thing_id){
+            let name = String(property_id);
+            if(name.startsWith(thing_id + '-')){
+                name = name.substring(thing_id.length + 1);
+            }
+            if(String(thing_id).startsWith('matter-')){
+                name = name.replace(/^property-Endpoint\d+-/, ''); // any endpoint number
+                name = name.replace(/-MeasuredValue$/, '').replace(/Measurement(?=-|$)/, '');
+                name = name.split('-').filter((part, index, parts) => part != parts[index - 1]).join('-'); // OnOff-OnOff
+            }
+            name = name.replace(/([a-z0-9])(?=[A-Z])/g, '$1 ').replace(/ [A-Z](?=[a-z])/g, (match) => match.toLowerCase()); // un-camelcase
+            name = name.replace(/[_-]+/g, ' ').trim();
+            if(String(thing_id).startsWith('matter-')){
+                name = name.replace(/ ([A-Z])(?=[a-z])/g, (match) => match.toLowerCase());
+            }
+            return name == '' ? String(property_id) : name.charAt(0).toUpperCase() + name.substring(1);
+        }
+
+
+        // Ids can be very long
+        get_short_id(thing_id){
+            thing_id = String(thing_id);
+            return thing_id.length > 24 || /0x[0-9a-f]{12,}/.test(thing_id) ? thing_id.split('-')[0] + '\u2026' + thing_id.slice(-4) : thing_id;
+        }
+
+
+        get_log_name(thing_id, property_id, things_loaded=true){
+            const thing = this.thing_title_lookup_table[thing_id];
+            const property_title = thing ? thing.properties[property_id] : null;
+            const property = property_title ? property_title.replace(/_/g, ' ') : this.get_readable_property(property_id, thing_id);
+            if(thing){
+                return thing.title + ' - ' + property;
+            }
+            // The device is not available, but its data still exists, so it should still be shown
+            return things_loaded ? property + ' (removed device ' + this.get_short_id(thing_id) + ')' : this.get_short_id(thing_id) + ' - ' + property;
+        }
+
+
+        // Gives every log a readable title. If some would get the same title, then a detail is added to tell them apart.
+        update_log_titles(logs, things_loaded=true){
+            const groups = {};
+            for(const log of logs){
+                if(typeof log.property != 'undefined'){
+                    const title = this.get_log_name(log.thing, log.property, things_loaded);
+                    (groups[title] = groups[title] || []).push(log);
+                }
+            }
+            this.log_titles = {};
+            for(const title in groups){
+                const group = groups[title];
+                const details = [
+                    () => '',
+                    (log) => ' (' + this.get_short_id(log.thing) + ')',
+                    (log) => ' (part ' + (String(log.property).match(/Endpoint(\d+)/) || ['', '?'])[1] + ')',
+                    (log) => ' (log ' + log.id + ')'
+                ];
+                const detail = details.find((option) => new Set(group.map(option)).size == group.length);
+                for(const log of group){
+                    this.log_titles[log.id] = title + detail(log);
+                }
+            }
+        }
+
+
+        // Turns the description of a log into a readable title
+        get_log_title(log_id, description, things_loaded=true){
+            if(this.log_titles && this.log_titles[log_id]){
+                return this.log_titles[log_id];
+            }
+            const dataline = JSON.parse(description); // a new log
+            return this.get_log_name(dataline['thing'], dataline['property'] || dataline['action'] || dataline['event'] || '', things_loaded);
+        }
 
 
         // HELPER METHODS
